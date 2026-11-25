@@ -24,6 +24,8 @@ The independent native compilations agree on body and joint names/order, hierarc
 
 This is evidence **against using the preview as the local inference model**, not a blocker to building it. The [official CPU actor check](official-baseline.md) verifies its ONNX term and joint order without loading either scene. For policy playback, export the resolved training scene and assert the equivalence gates in [architecture](architecture.md#risks-and-gates). Retain the asset variant, solver settings, reset state, and all collision/actuation changes with the policy. Specify which randomized world parameters are disabled or exported for each parity case.
 
+The [nominal upstream reference](official-baseline.md#upstream-flat-task-reference) now exports a separate compiled scene, observed joint/actuator addresses, a free-pelvis reset at 0.8 m, and the trace. The pinned actor ran at 50 Hz on upstream CPU Warp. Native MuJoCo loaded that binary scene and replayed the first target for four substeps; no native actor loop is wired to the preview or viewer.
+
 ## Coordinates, joints and force
 
 - **Kinematic tree:** Pelvis → two six-hinge legs, and through yaw/roll/pitch waist → torso → two seven-hinge arms. The free pelvis adds six velocity DoFs but seven position coordinates: world translation in meters and a unit `(w,x,y,z)` quaternion. Joint angles (rad) start at `qpos[7]` and scalar speeds (rad/s) at `qvel[6]`; offsets are looked up from the model. `inspect` reports axes, joint limits, named motor slots and body poses in their local frames. Position limits in MuJoCo are constraints, not a hard clamp on every reported sample.
