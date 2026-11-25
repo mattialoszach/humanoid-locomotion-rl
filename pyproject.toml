@@ -1,0 +1,14 @@
+[build-system]
+requires = ["uv_build==0.13.8"]
+build-backend = "uv_build"
+
+[project]
+name = "humanoid-learning"
+version = "0.1.0"
+description = "Native MuJoCo tools for the Unitree G1 locomotion project"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = ["mujoco==3.5.0", "numpy==2.2.6"]
+
+[project.scripts]
+humanoid = "humanoid_learning.cli:main"

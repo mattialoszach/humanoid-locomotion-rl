@@ -1,0 +1,14 @@
+/.venv/
+/.env
+/third_party/
+/artifacts/
+/logs/
+/runs/
+/dist/
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.pt
+*.onnx
+*.onnx.data
+MUJOCO_LOG.TXT
