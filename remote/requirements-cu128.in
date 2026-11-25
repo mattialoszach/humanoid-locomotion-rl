@@ -1,0 +1,7 @@
+mjlab==1.2.0
+mujoco==3.5.0
+mujoco-warp==3.5.0
+rsl-rl-lib==5.0.1
+scipy==1.16.3
+torch @ https://download-r2.pytorch.org/whl/cu128/torch-2.9.0%2Bcu128-cp311-cp311-manylinux_2_28_x86_64.whl#sha256=e97c264478c9fc48f91832749d960f1e349aeb214224ebe65fb09435dd64c59a
+warp-lang @ https://github.com/NVIDIA/warp/releases/download/v1.12.0/warp_lang-1.12.0%2Bcu12-py3-none-manylinux_2_28_x86_64.whl#sha256=800b7086e136ea9f2269b9703ff62609e809de8520c14b6538a0430f59e54a2d

@@ -1,36 +1,60 @@
-# RunPod plan (Milestone 3, not provisioned)
+# RunPod preflight (Milestone 3)
 
-Keep Linux training independent from the root `uv.lock`. Start with a single NVIDIA CUDA-capable GPU on an Ubuntu 22.04 x86_64 image, Python 3.11, CUDA 12.8 PyTorch wheels and the CUDA 12 Warp build. This is a candidate matrix, not a tested container. Choose a driver with full CUDA 12.8 support for the selected GPU; do not assume Unitree's older generic 550 recommendation works with every CUDA 12.8 JIT path. Record image digest, Python patch version, PyTorch/Warp build and GPU/driver, then publish a separate resolved Linux lock at Milestone 3.
+Keep Linux training independent from the root `uv.lock`. The [Linux runtime lock](../remote/requirements-cu128.lock) resolves the [declared inputs](../remote/requirements-cu128.in) for Linux x86_64 / Python 3.11. Use a driver that supports both CUDA builds and the selected GPU; do not assume Unitree's older generic 550 recommendation covers all JIT paths.
 
-## Candidate pins
+## Runtime pins
 
-| Dependency | Candidate and source |
+| Dependency | Pin and source |
 | --- | --- |
+| RunPod image | `runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2204`; registry Linux amd64 manifest `sha256:12434d45ed37678000e0eb33176652a306c4a62e32ef7a61e9a33444a5de40bb`. Use that digest to pin a new Pod; the first Pod was configured by tag. Its bundled Torch is not used. |
 | Unitree RL MJLab | `1425b15f73bd4095f0df53709d7c389c3eb9e790`, editable checkout; see [installation](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/doc/setup_en.md) and [setup.py](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/setup.py). |
 | MJLab / RSL-RL | `mjlab==1.2.0` (source tag `5af32e378dcb93c9e881ace83cc5a3f5d373fe60`), `rsl-rl-lib==5.0.1`; see [MJLab metadata](https://github.com/mujocolab/mjlab/blob/v1.2.0/pyproject.toml). |
-| MuJoCo / MJWarp | Start with `mujoco==3.5.0` to match the native binding, and the vendor pin `mujoco-warp==3.5.0`. Do not reuse the MJLab development lock verbatim: it selects a MuJoCo nightly and a different Warp-engine revision. |
-| Warp and Torch | Start with [Warp `1.12.0+cu12` x86_64 wheel](https://github.com/NVIDIA/warp/releases/tag/v1.12.0) and `torch==2.9.0+cu128` from PyTorch's CUDA 12.8 wheel index. Validate the combination on the actual GPU. See [NVIDIA's driver compatibility notes](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html) for JIT caveats. |
+| MuJoCo / MJWarp | `mujoco==3.5.0` matches the native binding; `mujoco-warp==3.5.0` matches Unitree. Do not reuse the MJLab development lock verbatim: it selects a MuJoCo nightly and a different Warp-engine revision. |
+| Warp and Torch | [Warp `1.12.0+cu12` x86_64 wheel](https://github.com/NVIDIA/warp/releases/tag/v1.12.0) and `torch==2.9.0+cu128` from PyTorch's CUDA 12.8 wheel index. Both URLs and hashes are in the lock. See [NVIDIA's driver compatibility notes](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html) for JIT caveats. |
 | Explicit SciPy | `scipy==1.16.3`. Importing published MJLab 1.2.0 failed without SciPy: its terrain module imports `scipy.interpolate` although the wheel does not declare SciPy. |
 
 An isolated Darwin CPU preflight with the corresponding CPU Torch/Warp wheels, Python 3.12 and explicit SciPy confirmed `--help`, one-world initialization, reset, and a finite zero-action step. No optimizer, CUDA runtime, Pod, checkpoint save/resume or policy rollout was exercised. This smoke did not change the local project's lock.
 
-The [classical PD experiment and viewer](classical-baseline.md) use only the native preview. They do not validate or change the remote task, reset, actuators, or policy parity gates. Milestone 3 remains unprovisioned and requires approval before renting a Pod or starting a GPU job.
+The [classical PD experiment and viewer](classical-baseline.md) use only the native preview. They do not validate or change the remote task, reset, actuators, or policy parity gates. Provisioning and GPU jobs require explicit approval.
 
 ## Preflight
 
-1. **After approval**, attach a [RunPod Secure Cloud network volume](https://docs.runpod.io/storage/network-volumes) at Pod creation (normally `/workspace`; check the mount). Keep the upstream checkout on the mounted volume or link its `logs/` into it: Unitree's trainer writes relative to the checkout working directory. Write checkpoints/logs to a run-specific directory and back them up off-Pod; don't treat container disk as persistent storage.
-2. Run `nvidia-smi`, check that `torch.cuda.is_available()` is true, print `torch.version.cuda` and compute capability, then run a small Warp CUDA kernel. Verify the pinned task registry and resolved CLI using `python scripts/train.py Unitree-G1-Flat --help` **from the Unitree checkout**. Check MJCF assembly and observation/action dimensions, privileged slices, and decimation before running training. Do not silently use CPU if CUDA fails.
-3. After a budget is approved, smoke with tens of worlds and one iteration, no video. Verify finite observations/rewards/losses, actual GPU use, logs, checkpoint, ONNX and any sidecar data. Test resume on a fresh process using exact checkpoint/run selection. If the suite cannot pass with the declared pins, isolate dependency vs task mismatches before choosing an explicit patch or the standalone MJLab fallback.
+1. **After approval**, attach a [RunPod Secure Cloud network volume](https://docs.runpod.io/storage/network-volumes) at Pod creation (normally `/workspace`; check the mount). Keep the isolated venv and `uv` cache on container disk for install speed. Put a dedicated upstream checkout on the volume or link its `logs/` into it: Unitree's trainer writes relative to the checkout working directory. Back up artifacts off-Pod.
+2. From a Linux copy of this repo beside the pinned Unitree checkout, run the setup below. Check `nvidia-smi`, then run the CUDA probe and task contract checks from the **Unitree checkout**. Do not fall back to CPU.
+3. Run one iteration at 32 worlds with seed 42 and no video, then launch a fresh process with exact checkpoint/run selection for one more iteration. Use distinct run names. If the pins fail, isolate dependency vs task mismatches before changing either.
 
-Commands to validate on the pinned Pod; only `--help` has run (in the CPU preflight):
+In Bash, with this repo and a clean, full Unitree checkout in sibling directories:
 
 ```sh
-python scripts/train.py Unitree-G1-Flat --help
-python scripts/train.py Unitree-G1-Flat --gpu-ids 0 --env.scene.num-envs=32 --agent.logger=tensorboard --agent.seed=42 --agent.max-iterations=1
-python scripts/train.py Unitree-G1-Flat --gpu-ids 0 --env.scene.num-envs=32 --agent.logger=tensorboard --agent.resume=True --agent.load-run='^EXACT_RUN_DIRECTORY$' --agent.load-checkpoint='^model_0\.pt$' --agent.max-iterations=1
+set -e
+remote_src="$PWD/remote"
+upstream=../unitree_rl_mjlab
+test "$(git -C "$upstream" rev-parse HEAD)" = 1425b15f73bd4095f0df53709d7c389c3eb9e790
+export UV_CACHE_DIR=/tmp/g1-preflight-uv-cache UV_LINK_MODE=hardlink WANDB_MODE=disabled
+uv venv --python /usr/bin/python3.11 /tmp/g1-preflight-venv
+py=/tmp/g1-preflight-venv/bin/python
+uv pip sync --python "$py" --require-hashes "$remote_src/requirements-cu128.lock"
+uv pip install --python "$py" --no-deps -e "$upstream"
+uv pip check --python "$py"
+cd "$upstream"
+"$py" scripts/train.py Unitree-G1-Flat --help
+PYTHONPATH="$PWD" "$py" "$remote_src/check_cuda.py"
+args=(Unitree-G1-Flat --gpu-ids '[0]' --env.scene.num-envs=32 --agent.logger=tensorboard --agent.seed=42 --agent.max-iterations=1)
+"$py" scripts/train.py "${args[@]}" --agent.run-name=fresh
+"$py" scripts/train.py "${args[@]}" --agent.run-name=resumed --agent.resume=True --agent.load-run='^EXACT_FRESH_DIRECTORY$' --agent.load-checkpoint='^model_0\.pt$'
+"$py" "$remote_src/check_smoke.py" logs/rsl_rl/g1_velocity/EXACT_FRESH_DIRECTORY logs/rsl_rl/g1_velocity/EXACT_RESUMED_DIRECTORY
 ```
 
-Use the actual saved model name, not necessarily `model_0.pt`, and the same settings as the source run. Unitree calls `runner.load` and then `learn` in a **new** log directory. Verify optimizer/normalizer and curriculum counter restoration; neither the ability to load a checkpoint nor a saved seed implies bit-identical environment/RNG continuation after interruption. Preserve the parent checkpoint reference. Confirm Tyro boolean spelling against `--help` and the pinned environment before operating the command.
+The locked Tyro parser expects a Python list literal for `--gpu-ids`; plain `0` is rejected. Use the actual saved model name, not necessarily `model_0.pt`, and the same settings as the source run. Unitree calls `runner.load` and then `learn` in a **new** log directory. Preserve the parent checkpoint reference; resuming does not imply bit-identical continuation of simulator or RNG state.
+
+## Result: November 25, 2026
+
+**Hypothesis:** The pinned stack can run the unchanged G1 flat task on an RTX PRO 4500 Blackwell and resume from its own checkpoint. Test host: compute capability 12.0, driver `595.112.07`, Ubuntu 22.04.5 x86_64, Python `3.11.14`, `uv 0.9.18`. The image's `nvcc` reported 12.8.93; the pinned PyTorch and Warp builds reported CUDA 12.8 and 12.9 respectively. The driver's `nvidia-smi` CUDA version was 13.2, not the runtime version used by the wheels.
+
+- **CUDA/task:** Torch CUDA arithmetic and a compiled Warp kernel passed. The pinned task assembled and reset on GPU; its zero-action step had finite observations and reward (`0.040507972`). Actor/critic/action widths were 98/113/29; the critic-only slices and 5 ms physics / 20 ms policy clocks matched the contract.
+- **Training/resume:** `2026-11-25_16-37-20_fresh` and `2026-11-25_16-37-46_resumed` (Pod timestamps) each ran 32 worlds × 24 steps on `cuda:0`. The second process loaded the first `model_0.pt`. TensorBoard scalars and saved parameters were finite; optimizer steps advanced 20 → 40, both observation normalizers advanced 768 → 1536, and the shared curriculum counter advanced 24 → 48. Both ONNX graphs passed validation at 98 inputs / 29 outputs and needed no sidecars.
+- **Transfer:** The remote bundle contained both checkpoints, ONNX exports, TensorBoard logs, resolved configs and provenance. SSH transfer into ignored `artifacts/runpod-preflight/` passed the archive and per-file checksums. Archive SHA-256: `9cc76fab0a9eab88b336bf88255522e01d9c6934e00597c3df6c7d24714738e9`.
+- **Limits:** This validates the setup on one GPU, not capacity or throughput at scale, learning performance, deterministic resume, or native playback parity. The smoke bundle is not a deployment bundle. No larger benchmark or baseline training run was started.
 
 ## Artifacts and observability
 
