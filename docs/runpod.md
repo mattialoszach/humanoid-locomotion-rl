@@ -56,9 +56,27 @@ The locked Tyro parser expects a Python list literal for `--gpu-ids`; plain `0` 
 - **Transfer:** The remote bundle contained both checkpoints, ONNX exports, TensorBoard logs, resolved configs and provenance. SSH transfer into ignored `artifacts/runpod-preflight/` passed the archive and per-file checksums. Archive SHA-256: `9cc76fab0a9eab88b336bf88255522e01d9c6934e00597c3df6c7d24714738e9`.
 - **Limits:** This validates the setup on one GPU, not capacity or throughput at scale, learning performance, deterministic resume, or native playback parity. The smoke bundle is not a deployment bundle. No larger benchmark or baseline training run was started.
 
+## 512-world profile (prepared, not run)
+
+**Hypothesis:** One RTX PRO 4500 can run the unchanged flat task at 512 worlds with finite outputs, no reported buffer overflow, and enough sampled VRAM headroom to justify testing 1024. Count is the only tuning variable; do not change model, solver, rewards, gains, or asset revision to get a pass.
+
+**After separate GPU-time approval**, copy this repo's `remote/` directory to `/workspace` and use the pinned checkout, image and venv setup above. On the smoke volume, the existing full checkout is at `humanoid-locomotion-rl/preflight.iWSvfrsj/unitree_rl_mjlab` relative to `/workspace`. Run only this 512-world pass first, with a 12-minute execution cap (dependency setup and Pod uptime are separate):
+
+```bash
+timeout -k 15s 12m "$py" "$remote_src/profile_g1.py" \
+  --checkout "$unitree_checkout" --output-root /workspace/humanoid-locomotion-rl/profiles \
+  --worlds 512
+```
+
+Set `remote_src` and `unitree_checkout` to the actual directories on the volume. The launcher requires a single idle RTX PRO 4500, Linux Python 3.11, the declared runtime pins and unchanged Unitree source. Run the installation commands through `uv pip check` first; there is no fallback to CPU. The launcher does not provision or stop a Pod.
+
+- **Measurement:** Each phase discards its first 24-step window and reports three subsequent windows at seed 42, without video or external logging. The environment-only phase synchronizes CUDA around each window and supplies pre-generated Gaussian actions, not the learned policy. The unchanged Unitree trainer measures policy collection and PPO updates using its TensorBoard timers; their sum excludes logging and checkpoint overhead. Separate elapsed time includes both launches, warmup, saves and sampler teardown. Rates count transitions across all worlds; physics steps count four integrations per transition, not extra `forward` calls.
+- **Decision:** Require a successful run, finite boundary observations/rewards and logged PPO scalars, and no reported overflow or OOM. A sampled VRAM headroom of at least 25% is a screening rule to request a separately approved 1024-world run, not proof it will fit. `nvidia-smi` samples device-wide usage every 200 ms across both phases; it can miss short peaks, and utilization includes warmup and idle periods. Overflow detection relies on the engine's emitted diagnostics, not exhaustive instrumentation. Random-action environment timing cannot be subtracted from PPO collection timing to isolate policy cost.
+- **Evidence:** Keep `summary.json`, raw GPU samples, subprocess logs, resolved configs and upstream TensorBoard run together in the unique output directory. If a stage fails, its log remains on `/workspace` and there is no success summary; the trainer's partial files may still be under its original `logs/` directory. Archive and checksum the output before transfer (as in the preflight). This is capacity/throughput evidence, not a training or policy-quality result.
+
 ## Artifacts and observability
 
-- Next approved benchmark: warm up JIT/CUDA graphs, measure environment-only transitions/s, physics steps/s (report decimation), end-to-end transitions/s including PPO, peak allocated VRAM, GPU utilization, and elapsed time at 512, 1024, 2048 and 4096 worlds when memory allows. Hold rollout lengths, scene, solver and logging fixed. Watch contact/constraint overflow as well as CUDA OOM. Don't infer our results from upstream benchmark charts.
+- Only consider 2048 and 4096 after lower counts pass and a budget is approved. Hold rollout lengths, scene, solver and logging fixed; don't infer throughput from upstream benchmark charts.
 - Record resolved `params/env.yaml` and `params/agent.yaml`, run/parent IDs, seed, repo/framework commits, model and asset hashes, image and GPU details, lock, simulator settings, flags, duration and versioned metrics. Use TensorBoard for decomposed rewards, episode stats, losses, throughput and eval numbers; GPU sampling with `nvidia-smi` or equivalent. Keep W&B optional.
 - Preserve the exact `.pt` for resuming, `policy.onnx` and any external data for CPU inference, plus scene MJCF/meshes and a manifest. Unitree's velocity runner writes the same ONNX name on saves; copy it alongside the corresponding checkpoint under an immutable ID rather than assuming a later export matches an old `.pt`. Start with MJLab's `Scene.write` export mechanism; check that the exported model includes resolved simulator/actuator settings and serialize any remaining overrides explicitly.
 - Transfer an artifact bundle over SSH with `rsync` or via persistent object storage, verify SHA-256 checksums locally, then run schema, native-physics and parity tests before playback. The manifest needs phase clock, bounds, gravity and frame conventions, normalization, actions and command definitions in addition to hashes. Never load an untrusted PyTorch checkpoint (the upstream Python loader is not a sandbox). No credentials or binary run outputs in Git.
