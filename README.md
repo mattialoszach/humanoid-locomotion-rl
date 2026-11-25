@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-**Status:** The RunPod preflight and 512-world profile passed. The bundled Unitree actor completed a two-second CPU reference rollout in the upstream flat task. Native closed-loop playback and baseline training are still pending. The native preview is not the policy inference scene.
+**Status:** The bundled Unitree actor runs live in the native MuJoCo viewer for the verified two-second flat-ground case. The RunPod preflight and 512-world profile passed; baseline training still needs approval. The raw preview is separate from the policy scene.
 
 ## Local quickstart
 
@@ -42,7 +42,15 @@ uv run --locked --extra policy humanoid policy-check
 
 This checks the exact policy bytes, ordered tensor interface, and repeatable action response to synthetic observations. It never loads a MuJoCo scene or sends actions to actuators. See the [results and limits](docs/official-baseline.md).
 
-See the [closed-loop reference recipe](docs/official-baseline.md#upstream-flat-task-reference) to capture the resolved scene and upstream rollout in a separate environment on Apple Silicon. This is not yet an interactive policy viewer.
+## Watch the official policy walk
+
+If `artifacts/g1-reference/nominal-v1/` is missing, follow the [reference capture recipe](docs/official-baseline.md#upstream-flat-task-reference) first. Then on macOS run:
+
+```sh
+uv run --locked --extra policy mjpython -m humanoid_learning policy-run --viewer
+```
+
+After parity passes, the viewer opens paused. Press **Space** to start or pause, and **R** to reset. The policy runs live at a fixed +0.5 m/s command and pauses after the two-second reference window. Leave off `--viewer` to run the parity check headlessly. This uses the resolved flat task, not `simulate --viewer`'s raw preview.
 
 ## Project notes
 

@@ -39,4 +39,14 @@ The bundle includes unmodified training env/agent configs, the reference env con
 
 Local bundle: `artifacts/g1-reference/nominal-v1/`. SHA-256: `scene.mjb` = `05f6f0845bc62d8564c20556d9791de3ded994ef2e68bde0cac70a08c82c7b5f`; `trace.jsonl` = `c7acdb3f7c4491c6c343ccd1dc67d789afb1300b6e0b72a5611a8bc8da2f3e4e`.
 
-**Limits and next gate.** One command and nominal reset do not establish tracking quality, robustness, parity on contact trajectories, or equivalence to a Torch checkpoint. Next, assemble the native observations against the recorded states and compare actor outputs and short contact trajectories before enabling live policy viewing. GPU execution or paid provisioning still requires explicit approval.
+**Limits.** One command and nominal reset do not establish tracking quality, robustness, or equivalence to a Torch checkpoint.
+
+## Native MuJoCo playback
+
+**Hypothesis and gate.** Native MuJoCo should reproduce the upstream observations, actions, and position targets on all 100 recorded states within `1e-5` per component. Starting from the saved reset state, a fresh closed-loop run must stay within 0.01 m per pelvis position component and 0.03 rad per hinge across the trajectory, include foot contact, and stay below 70° tilt. These are tolerances for the one nominal playback case, not a general parity guarantee.
+
+`uv run --locked --extra policy humanoid policy-run` validates the policy and reference bundle, rebuilds observations on matched states, then runs the actor live for 100 steps with four physics substeps each. It prints the measured errors and fails before opening a viewer if checks do not pass. The native observation uses the exported IMU gyro, gravity in the pelvis frame, the fixed twist, the episode clock for phase, ordered joint position error and velocity, and the previous raw action. The exported position servos apply PD once; native passes them the full-precision position targets.
+
+**Evidence (November 25, 2026).** The largest matched-state observation, action, and target errors were `1.67e-6`, `2.27e-6`, and `8.95e-7` rad for targets. The live native run moved 0.8314 m forward in two seconds. Maximum pelvis position and hinge errors were `7.21e-6` m and `2.46e-5` rad, peak tilt was 3.17°, and foot contact was present at 99 sampled steps. A macOS `mjpython` smoke opened the actual viewer, started the actor using its Space handler, verified the two-second stop, and reset to the initial state via R.
+
+**Limits and next gate.** This viewer is bounded to the nominal reference: no command editing, pushes, or longer-horizon behavior is validated. M4's remaining gate is a budget-approved reproduction of the baseline training run. GPU execution or paid provisioning still requires explicit approval.

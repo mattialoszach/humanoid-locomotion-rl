@@ -24,7 +24,7 @@ The independent native compilations agree on body and joint names/order, hierarc
 
 This is evidence **against using the preview as the local inference model**, not a blocker to building it. The [official CPU actor check](official-baseline.md) verifies its ONNX term and joint order without loading either scene. For policy playback, export the resolved training scene and assert the equivalence gates in [architecture](architecture.md#risks-and-gates). Retain the asset variant, solver settings, reset state, and all collision/actuation changes with the policy. Specify which randomized world parameters are disabled or exported for each parity case.
 
-The [nominal upstream reference](official-baseline.md#upstream-flat-task-reference) now exports a separate compiled scene, observed joint/actuator addresses, a free-pelvis reset at 0.8 m, and the trace. The pinned actor ran at 50 Hz on upstream CPU Warp. Native MuJoCo loaded that binary scene and replayed the first target for four substeps; no native actor loop is wired to the preview or viewer.
+The [nominal upstream reference](official-baseline.md#upstream-flat-task-reference) exports a separate compiled scene, observed joint/actuator addresses, a free-pelvis reset at 0.8 m, and the trace. The pinned actor runs at 50 Hz on upstream CPU Warp and [in native MuJoCo](official-baseline.md#native-mujoco-playback). Native `policy-run` verifies matched-state observations and actions and the two-second closed-loop trajectory before optionally opening the viewer. The actor never runs against the raw preview.
 
 ## Coordinates, joints and force
 

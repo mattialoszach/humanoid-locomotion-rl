@@ -1,4 +1,4 @@
-"""Native MuJoCo preview and offline policy checks."""
+"""Native MuJoCo preview and reference-gated G1 policy playback."""
 
 import argparse
 import json
@@ -17,7 +17,9 @@ from .model import (
     load_pinned_preview,
     motor_map,
 )
-from .official_policy import DEFAULT_POLICY, check_official_policy
+from .native_policy import DEFAULT_BUNDLE, NativePolicyRun
+from .official_policy import DEFAULT_POLICY, check_official_policy, load_official_actor
+from .policy_parity import check_native_parity
 from .simulation import Simulation
 
 DEFAULT_STEPS = 500
@@ -31,7 +33,7 @@ def _positive_int(text: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Inspect or simulate the preview, or probe the official policy offline."""
+    """Run preview diagnostics or validate and view the official policy."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     inspect = commands.add_parser("inspect", help="print compiled G1 model properties as JSON")
@@ -62,6 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     baseline = commands.add_parser("baseline", help="compare passive and bounded PD preview rollouts")
     policy = commands.add_parser("policy-check", help="probe the pinned official ONNX actor on CPU without physics")
     policy.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned policy.onnx")
+    playback = commands.add_parser("policy-run", help="validate and optionally view the official policy in native MuJoCo")
+    playback.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned policy.onnx")
+    playback.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="nominal flat-task reference bundle")
+    playback.add_argument("--viewer", action="store_true", help="open the native viewer after parity passes")
     for command in (inspect, simulate, baseline):
         command.add_argument(
             "--assets", type=Path, default=DEFAULT_ASSET_DIR, help="directory containing scene_g1.xml and meshes"
@@ -71,6 +77,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "policy-check":
             print(json.dumps(check_official_policy(args.policy), indent=2, allow_nan=False))
+            return 0
+        if args.command == "policy-run":
+            run = NativePolicyRun(args.bundle, load_official_actor(args.policy))
+            print(json.dumps(check_native_parity(run, args.bundle), indent=2, allow_nan=False), flush=True)
+            if args.viewer:
+                from .viewer import launch_viewer
+
+                run.reset()
+                launch_viewer(run, run.reset, run.step, finished=run.finished)
             return 0
         scene_path = args.assets / PREVIEW_XML
         if args.command == "baseline":

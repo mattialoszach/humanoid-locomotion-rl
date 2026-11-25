@@ -1,11 +1,16 @@
-"""Open-loop CPU probes for the pinned Unitree G1 velocity actor."""
+"""CPU loading and open-loop probes for the pinned Unitree G1 velocity actor."""
+
+from __future__ import annotations
 
 from hashlib import sha256
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
 from numpy.typing import NDArray
+
+if TYPE_CHECKING:
+    from onnxruntime import InferenceSession
 
 UNITREE_REVISION = "1425b15f73bd4095f0df53709d7c389c3eb9e790"
 DEFAULT_POLICY = Path("third_party/unitree_rl_mjlab/deploy/robots/g1/config/policy/velocity/v0/exported/policy.onnx")
@@ -68,7 +73,7 @@ def probe_observations() -> dict[str, NDArray[np.float32]]:
     return probes
 
 
-def check_official_policy(path: Path) -> PolicyReport:
+def load_official_actor(path: Path) -> InferenceSession:
     try:
         model = path.read_bytes()
     except FileNotFoundError as error:
@@ -97,15 +102,28 @@ def check_official_policy(path: Path) -> PolicyReport:
     ):
         if metadata.get(key) != expected:
             raise ValueError(f"Unexpected ONNX metadata for {key}.")
+    return session
+
+
+def actor_action(session: InferenceSession, observation: NDArray[np.float32]) -> NDArray[np.float32]:
+    if observation.shape != (1, 98) or observation.dtype != np.float32 or not np.isfinite(observation).all():
+        raise ValueError("Expected a finite float32 observation of shape [1, 98].")
+    (action,) = session.run(["actions"], {"obs": observation})
+    if action.shape != (1, 29) or action.dtype != np.float32 or not np.isfinite(action).all():
+        raise ValueError("Expected a finite float32 action of shape [1, 29].")
+    return action[0]
+
+
+def check_official_policy(path: Path) -> PolicyReport:
+    session = load_official_actor(path)
+    from onnxruntime import __version__
+
     actions: dict[str, NDArray[np.float32]] = {}
     for name, observation in probe_observations().items():
-        feed = {"obs": observation}
-        (action,) = session.run(["actions"], feed)
-        if action.shape != (1, 29) or action.dtype != np.float32 or not np.isfinite(action).all():
-            raise ValueError(f"Invalid action for {name} probe.")
-        if not np.array_equal(action, session.run(["actions"], feed)[0]):
+        action = actor_action(session, observation)
+        if not np.array_equal(action, actor_action(session, observation)):
             raise ValueError(f"Non-repeatable action for {name} probe.")
-        actions[name] = action[0]
+        actions[name] = action
     results: dict[str, ProbeResult] = {}
     for name, action in actions.items():
         delta = float(np.max(np.abs(action - actions["forward"])))
@@ -114,7 +132,7 @@ def check_official_policy(path: Path) -> PolicyReport:
         results[name] = {"action": action.tolist(), "max_abs_delta_from_forward": delta}
     return {
         "schema_version": 1, "unitree_revision": UNITREE_REVISION, "policy_sha256": POLICY_SHA256,
-        "runtime_version": ort.__version__, "providers": session.get_providers(),
+        "runtime_version": __version__, "providers": session.get_providers(),
         "observation_slices": OBSERVATION_SLICES, "joint_names": JOINT_NAMES,
         "probes": results,
     }
