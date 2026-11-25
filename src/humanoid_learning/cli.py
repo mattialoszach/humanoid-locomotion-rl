@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from functools import partial
 from pathlib import Path
 
 from .baseline import run_baseline
@@ -17,7 +18,7 @@ from .model import (
     load_pinned_preview,
     motor_map,
 )
-from .native_policy import DEFAULT_BUNDLE, NativePolicyRun
+from .native_policy import DEFAULT_BUNDLE, MAX_WALK_SECONDS, REFERENCE_SECONDS, NativePolicyRun, explore_walk
 from .official_policy import DEFAULT_POLICY, check_official_policy, load_official_actor
 from .policy_parity import check_native_parity
 from .simulation import Simulation
@@ -68,6 +69,10 @@ def main(argv: list[str] | None = None) -> int:
     playback.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned policy.onnx")
     playback.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="nominal flat-task reference bundle")
     playback.add_argument("--viewer", action="store_true", help="open the native viewer after parity passes")
+    playback.add_argument(
+        "--seconds", type=int, choices=range(REFERENCE_SECONDS, MAX_WALK_SECONDS + 1), default=REFERENCE_SECONDS,
+        metavar="SECONDS", help="walk for 2–20 simulated seconds; beyond 2 seconds is exploratory (default: 2)",
+    )
     for command in (inspect, simulate, baseline):
         command.add_argument(
             "--assets", type=Path, default=DEFAULT_ASSET_DIR, help="directory containing scene_g1.xml and meshes"
@@ -80,12 +85,16 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "policy-run":
             run = NativePolicyRun(args.bundle, load_official_actor(args.policy))
-            print(json.dumps(check_native_parity(run, args.bundle), indent=2, allow_nan=False), flush=True)
+            report = check_native_parity(run, args.bundle)
+            if not args.viewer and args.seconds > REFERENCE_SECONDS:
+                report["exploratory_rollout"] = explore_walk(run, args.seconds)
+            print(json.dumps(report, indent=2, allow_nan=False), flush=True)
             if args.viewer:
                 from .viewer import launch_viewer
 
-                run.reset()
-                launch_viewer(run, run.reset, run.step, finished=run.finished)
+                reset = partial(run.reset, seconds=args.seconds)
+                reset()
+                launch_viewer(run, reset, run.step, finished=run.finished)
             return 0
         scene_path = args.assets / PREVIEW_XML
         if args.command == "baseline":

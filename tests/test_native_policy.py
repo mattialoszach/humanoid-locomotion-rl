@@ -3,6 +3,7 @@ import json
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import find_spec
+from math import cos, radians, sin
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -20,6 +21,12 @@ class BundleTests(unittest.TestCase):
     def test_missing_reference_explains_setup(self) -> None:
         with TemporaryDirectory() as directory, self.assertRaisesRegex(ValueError, "Missing reference bundle"):
             verified_manifest(Path(directory))
+
+    def test_out_of_range_duration_fails_at_parse_time(self) -> None:
+        for seconds in (1, 21):
+            with self.subTest(seconds=seconds), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                main(["policy-run", "--seconds", str(seconds)])
+            self.assertEqual(error.exception.code, 2)
 
     @unittest.skipUnless(HAS_REFERENCE, "requires the nominal reference bundle")
     def test_rejects_changed_scene_before_loading_model(self) -> None:
@@ -58,6 +65,31 @@ class NativePolicyTests(unittest.TestCase):
             np.testing.assert_array_equal(run.data.qpos, reset_qpos)
             run.step()
             np.testing.assert_array_equal(actor.call_args.args[1][0, 69:], np.zeros(29))
+
+    def test_longer_walk_is_reported_separately_from_parity(self) -> None:
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["policy-run", "--seconds", "10"]), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["policy_steps"], 100)
+        self.assertAlmostEqual(report["duration_s"], 2.0)
+        extended = report["exploratory_rollout"]
+        self.assertEqual(extended["elapsed_seconds"], 10.0)
+        self.assertEqual(extended["stop_reason"], "duration_reached")
+        self.assertGreater(extended["forward_displacement_m"], 4.5)
+
+    def test_overtilted_walk_stops_without_automatic_reset(self) -> None:
+        run = NativePolicyRun(DEFAULT_BUNDLE, load_official_actor(DEFAULT_POLICY))
+        run.reset(seconds=10)
+        run.data.qpos[3:7] = (cos(radians(40)), sin(radians(40)), 0.0, 0.0)
+        run.step()
+        self.assertTrue(run.finished())
+        self.assertEqual(run.stop_reason, "tilt_limit")
+        stopped_at = run.data.time
+        run.step()
+        self.assertGreater(stopped_at, 0.0)
+        self.assertEqual(run.data.time, stopped_at)
+        run.reset(seconds=10)
+        self.assertFalse(run.finished())
 
     def test_viewer_stays_closed_if_parity_fails(self) -> None:
         with (

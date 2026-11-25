@@ -13,7 +13,6 @@ ACTION_TOL = 1e-5
 TARGET_TOL_RAD = 1e-5
 PELVIS_TOL_M = 0.01
 JOINT_TOL_RAD = 0.03
-TILT_LIMIT_DEG = 70.0
 
 
 def check_native_parity(run: NativePolicyRun, bundle: Path) -> dict[str, object]:
@@ -42,22 +41,20 @@ def check_native_parity(run: NativePolicyRun, bundle: Path) -> dict[str, object]
         raise ValueError("Paired-state parity failed for observations, actions, or position targets.")
 
     run.reset()
-    pelvis_error = joint_error = max_tilt = 0.0
+    pelvis_error = joint_error = 0.0
     contact_steps = 0
     for row in rows:
         for _ in range(DECIMATION):
             run.step()
-        if not np.isfinite(run.data.qpos).all() or not np.isfinite(run.data.qvel).all():
-            raise ValueError("Non-finite state in the native closed-loop trajectory.")
+        if run.stop_reason == "tilt_limit":
+            raise ValueError("Native closed-loop parity failed (tilt limit).")
         difference = np.abs(run.data.qpos - row["qpos_after"])
         pelvis_error = max(pelvis_error, float(difference[:3].max()))
         joint_error = max(joint_error, float(difference[run.qpos_ids].max()))
-        up_cosine = 1 - 2 * np.sum(run.data.qpos[4:6] ** 2)
-        max_tilt = max(max_tilt, float(np.degrees(np.arccos(np.clip(up_cosine, -1, 1)))))
         contact_steps += any(run.data.sensor(f"feet_ground_contact_{side}_ankle_roll_link_found").data[0] > 0
                              for side in ("left", "right"))
-    if pelvis_error > PELVIS_TOL_M or joint_error > JOINT_TOL_RAD or max_tilt >= TILT_LIMIT_DEG or not contact_steps:
-        raise ValueError("Native closed-loop parity failed (pelvis, joints, tilt, or no foot contact).")
+    if pelvis_error > PELVIS_TOL_M or joint_error > JOINT_TOL_RAD or not contact_steps:
+        raise ValueError("Native closed-loop parity failed (pelvis, joints, or no foot contact).")
     return {
         "policy_steps": POLICY_STEPS, "duration_s": float(run.data.time),
         "max_abs_observation_error_by_term": {
@@ -65,6 +62,6 @@ def check_native_parity(run: NativePolicyRun, bundle: Path) -> dict[str, object]
         },
         "max_abs_action_error": action_error, "max_abs_target_error_rad": target_error,
         "max_abs_pelvis_error_m": pelvis_error, "max_abs_joint_error_rad": joint_error,
-        "max_tilt_deg": max_tilt, "steps_with_foot_contact": contact_steps,
+        "max_tilt_deg": run.peak_tilt_deg, "steps_with_foot_contact": contact_steps,
         "forward_displacement_m": float(run.data.qpos[0] - run.initial_qpos[0]),
     }

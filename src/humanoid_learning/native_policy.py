@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 from hashlib import file_digest
-from math import cos, sin, tau
+from math import acos, cos, degrees, sin, tau
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import mujoco
 import numpy as np
@@ -23,7 +23,10 @@ POLICY_DT = 0.02
 DECIMATION = 4
 PHASE_PERIOD = 0.6
 COMMAND = (0.5, 0.0, 0.0)
-POLICY_STEPS = 100
+REFERENCE_SECONDS = 2
+MAX_WALK_SECONDS = 20
+POLICY_STEPS = round(REFERENCE_SECONDS / POLICY_DT)
+TILT_LIMIT_DEG = 70.0
 
 
 def finite_vector(value: object, size: int) -> NDArray[np.float64]:
@@ -109,11 +112,16 @@ class NativePolicyRun:
         self.actor = actor
         self.reset()
 
-    def reset(self) -> None:
+    def reset(self, *, seconds: int = REFERENCE_SECONDS) -> None:
+        if not REFERENCE_SECONDS <= seconds <= MAX_WALK_SECONDS:
+            raise ValueError(f"Walk duration must be between {REFERENCE_SECONDS} and {MAX_WALK_SECONDS} seconds.")
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:] = self.initial_qpos
         self.data.qvel[:] = self.initial_qvel
         self.substep = 0
+        self.substep_limit = round(seconds / PHYSICS_DT)
+        self.stop_reason: Literal["duration_reached", "tilt_limit"] | None = None
+        self.peak_tilt_deg = 0.0
         self.previous_action = np.zeros(29, dtype=np.float32)
         self.target = self.home.copy()
         self.data.ctrl[self.control_ids] = self.target
@@ -130,7 +138,7 @@ class NativePolicyRun:
         ), dtype=np.float32).reshape(1, 98)
 
     def finished(self) -> bool:
-        return self.substep >= POLICY_STEPS * DECIMATION
+        return self.stop_reason is not None
 
     def step(self) -> None:
         if self.finished():
@@ -143,3 +151,25 @@ class NativePolicyRun:
         self.data.ctrl[self.control_ids] = self.target
         mujoco.mj_step(self.model, self.data)
         self.substep += 1
+        if not np.isfinite(self.data.qpos).all() or not np.isfinite(self.data.qvel).all():
+            raise ValueError("Non-finite state in the native policy rollout.")
+        up_cosine = float(1 - 2 * np.sum(self.data.qpos[4:6] ** 2))
+        tilt_deg = degrees(acos(min(1.0, max(-1.0, up_cosine))))
+        self.peak_tilt_deg = max(self.peak_tilt_deg, tilt_deg)
+        if tilt_deg >= TILT_LIMIT_DEG:
+            self.stop_reason = "tilt_limit"
+        elif self.substep >= self.substep_limit:
+            self.stop_reason = "duration_reached"
+
+
+def explore_walk(run: NativePolicyRun, seconds: int) -> dict[str, object]:
+    """Measure a longer nominal walk without extending the reference parity claim."""
+    run.reset(seconds=seconds)
+    while not run.finished():
+        run.step()
+    displacement = run.data.qpos[:3] - run.initial_qpos[:3]
+    return {
+        "requested_seconds": seconds, "elapsed_seconds": run.substep * PHYSICS_DT,
+        "stop_reason": run.stop_reason, "peak_tilt_deg": run.peak_tilt_deg,
+        "forward_displacement_m": float(displacement[0]), "lateral_displacement_m": float(displacement[1]),
+    }
