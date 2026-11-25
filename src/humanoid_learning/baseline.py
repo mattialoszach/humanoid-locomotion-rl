@@ -1,17 +1,15 @@
 """Run a fixed four-case experiment on the native G1 torque preview."""
 
-from hashlib import sha256
 from pathlib import Path
 
 import mujoco
 import numpy as np
 
 from .control import NominalJointPD
-from .model import load_model
+from .model import PREVIEW_SHA256, load_pinned_preview
 from .simulation import Simulation
 
 UNITREE_REVISION = "1425b15f73bd4095f0df53709d7c389c3eb9e790"
-SCENE_SHA256 = "f96a137240a2ed248e115fb6e5253959a54cc23216188ac538456d2ac179b6fd"
 HOME_GAINS_SOURCE_SHA256 = "136b59af97082a74fd3a2a4250bc2e290b3ba6a26533b1492be52114dd844c5d"
 ROLLOUT_STEPS = 2500
 PUSH_START_STEP = 75
@@ -24,11 +22,7 @@ CONTACT_MIN_NORMAL_N = 1.0
 
 def run_baseline(scene_path: Path) -> dict[str, object]:
     """Compare passive and PD rollouts with identical initial states and force schedules."""
-    if not scene_path.is_file():
-        raise FileNotFoundError(f"Model not found: {scene_path}. Fetch the pinned assets in README.md.")
-    if sha256(scene_path.read_bytes()).hexdigest() != SCENE_SHA256:
-        raise ValueError("The baseline requires the pinned scene_g1.xml from README.md.")
-    model = load_model(scene_path)
+    model = load_pinned_preview(scene_path)
     simulation = Simulation(model)
     controller = NominalJointPD(simulation)
     timestep = model.opt.timestep
@@ -36,7 +30,7 @@ def run_baseline(scene_path: Path) -> dict[str, object]:
         "scene": scene_path.name,
         "policy_compatible": False,
         "unitree_revision": UNITREE_REVISION,
-        "scene_sha256": SCENE_SHA256,
+        "scene_sha256": PREVIEW_SHA256,
         "home_gains_source_sha256": HOME_GAINS_SOURCE_SHA256,
         "mujoco_version": mujoco.__version__,
         "physics_timestep_s": timestep,

@@ -11,6 +11,8 @@ Run `uv run --locked humanoid baseline` from the repo root with the [pinned asse
 - Run each controller for 5 s, with and without a +25 N world-X force at the pelvis link's CoM from 0.150 to 0.250 s (2.5 N·s impulse). Measure joint RMS error over all 29 hinges and post-step samples in the first 0.150 s and the full trial. The early window compares tracking before the push and before any observed fall. Continue after a fall for contact diagnostics.
 - Fall time is the first post-step sample with pelvis height below 0.50 m or angle between pelvis +Z and world +Z above 45°. After each step, recompute contacts at the sampled pose; count a foot as loaded when its ankle-roll body has a floor contact with normal force at least 1 N. Record per-foot time (including after falls) and first loaded non-foot floor contact separately. None of these is a policy acceptance threshold.
 
+To watch the controller, run `uv run --locked mjpython -m humanoid_learning simulate --viewer --pd` on macOS. It uses the same home hinge reset, bounded controller and pinned preview, but does not run the four-trial measurement protocol. Viewer perturbations and `simulate --push` are not the baseline's timed push.
+
 ## Results
 
 Native macOS ARM64, MuJoCo 3.5.0, one deterministic trial per case. Times are simulated seconds; joint RMS is in radians.

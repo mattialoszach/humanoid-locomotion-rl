@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from .baseline import run_baseline
+from .control import NominalJointPD
 from .model import (
     DEFAULT_ASSET_DIR,
     PREVIEW_XML,
@@ -13,6 +14,7 @@ from .model import (
     describe_model,
     joint_description,
     load_model,
+    load_pinned_preview,
     motor_map,
 )
 from .simulation import Simulation
@@ -38,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
         "--compare-training-xml", action="store_true", help="compare the raw g1.xml structure"
     )
 
-    simulate = commands.add_parser("simulate", help="step the preview scene without a balancing controller")
+    simulate = commands.add_parser("simulate", help="step the native preview scene")
     run_mode = simulate.add_mutually_exclusive_group()
     run_mode.add_argument(
         "--steps", type=_positive_int, default=DEFAULT_STEPS, help=f"headless physics steps (default: {DEFAULT_STEPS})"
@@ -47,7 +49,9 @@ def main(argv: list[str] | None = None) -> int:
         "--viewer", action="store_true", help="open the interactive native viewer (use mjpython on macOS)"
     )
     simulate.add_argument("--joint", help="filter telemetry and select a motor for --torque")
-    simulate.add_argument("--torque", type=float, help="constant joint motor torque in N·m")
+    actuation = simulate.add_mutually_exclusive_group()
+    actuation.add_argument("--torque", type=float, help="constant joint motor torque in N·m")
+    actuation.add_argument("--pd", action="store_true", help="start at home and apply bounded joint PD")
     simulate.add_argument(
         "--push", nargs=3, type=float, metavar=("FX", "FY", "FZ"), help="world-frame pelvis force in newtons"
     )
@@ -62,10 +66,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        scene_path = args.assets / PREVIEW_XML
         if args.command == "baseline":
-            print(json.dumps(run_baseline(args.assets / PREVIEW_XML), indent=2, allow_nan=False))
+            print(json.dumps(run_baseline(scene_path), indent=2, allow_nan=False))
             return 0
-        model = load_model(args.assets / PREVIEW_XML)
+        use_pd = args.command == "simulate" and args.pd
+        model = load_pinned_preview(scene_path) if use_pd else load_model(scene_path)
         if args.command == "inspect":
             motors = motor_map(model)
             if args.joint is not None:
@@ -85,24 +91,33 @@ def main(argv: list[str] | None = None) -> int:
         if args.push_steps is not None and args.push is None:
             raise ValueError("--push-steps requires --push.")
         simulation = Simulation(model)
+        controller = NominalJointPD(simulation) if use_pd else None
         if args.joint is not None and args.joint not in simulation.motors:
             raise ValueError(f"Unknown actuated joint: {args.joint!r}.")
 
         def reset() -> None:
-            simulation.reset()
+            if controller is None:
+                simulation.reset()
+            else:
+                controller.reset_home()
             if args.joint is not None and args.torque is not None:
                 simulation.set_joint_torque(args.joint, args.torque)
             if args.push is not None:
                 simulation.push_pelvis(args.push, args.push_steps or 1)
 
+        def step() -> None:
+            if controller is not None:
+                controller.apply()
+            simulation.step()
+
         reset()
         if args.viewer:
             from .viewer import launch_viewer
 
-            launch_viewer(simulation, reset)
+            launch_viewer(simulation, reset, step)
         else:
             for _ in range(args.steps):
-                simulation.step()
+                step()
             print(json.dumps(simulation.snapshot(args.joint), indent=2, allow_nan=False))
     except (OSError, KeyError, ValueError, RuntimeError) as error:
         parser.exit(1, f"humanoid: {error}\n")

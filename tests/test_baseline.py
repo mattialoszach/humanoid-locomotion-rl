@@ -4,12 +4,15 @@ import json
 import subprocess
 import sys
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
 from humanoid_learning.baseline import run_baseline
+from humanoid_learning.cli import main
 from humanoid_learning.control import NominalJointPD
 from humanoid_learning.model import DEFAULT_ASSET_DIR, PREVIEW_XML, load_model
 from humanoid_learning.simulation import Simulation
@@ -92,3 +95,24 @@ class BaselineTests(unittest.TestCase):
             self.assertEqual(gravity[tracking], push[tracking])
             self.assertNotEqual(gravity["fall_time_s"], push["fall_time_s"])
         self.assertLess(trials["pd_gravity"][tracking], trials["passive_gravity"][tracking])
+
+    def test_pd_viewer_steps_and_resets_with_nominal_controller(self) -> None:
+        def exercise_viewer(
+            simulation: Simulation, reset: Callable[[], None], step: Callable[[], None]
+        ) -> None:
+            data = simulation.data
+            knee_address = simulation.model.joint("left_knee_joint").qposadr[0]
+            self.assertEqual(data.qpos[knee_address], 0.30)
+            self.assertFalse(data.ctrl.any())
+            for _ in range(10):
+                step()
+            self.assertAlmostEqual(data.time, 0.02)
+            self.assertTrue(data.ctrl.any())
+            reset()
+            self.assertEqual(data.qpos[knee_address], 0.30)
+            self.assertEqual(data.time, 0.0)
+            self.assertFalse(data.ctrl.any())
+
+        with patch("humanoid_learning.viewer.launch_viewer", side_effect=exercise_viewer) as launch:
+            self.assertEqual(main(["simulate", "--viewer", "--pd"]), 0)
+            launch.assert_called_once()

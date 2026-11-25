@@ -12,7 +12,7 @@ FRAME_INTERVAL = 1 / 60
 MAX_CATCHUP_S = 0.1
 
 
-def launch_viewer(simulation: Simulation, reset: Callable[[], None]) -> None:
+def launch_viewer(simulation: Simulation, reset: Callable[[], None], step: Callable[[], None]) -> None:
     """Pace independent physics steps and handle viewer input on the simulation thread."""
     keys: SimpleQueue[int] = SimpleQueue()
     paused = True
@@ -47,7 +47,7 @@ def launch_viewer(simulation: Simulation, reset: Callable[[], None]) -> None:
                 if not paused:
                     accumulator = min(accumulator + elapsed, MAX_CATCHUP_S)
                     while accumulator >= physics_dt:
-                        simulation.step()
+                        step()
                         accumulator -= physics_dt
             handle.sync()
             sleep(max(0.0, FRAME_INTERVAL - (monotonic() - frame_start)))

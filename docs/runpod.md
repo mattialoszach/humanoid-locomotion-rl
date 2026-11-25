@@ -14,7 +14,7 @@ Keep Linux training independent from the root `uv.lock`. Start with a single NVI
 
 An isolated Darwin CPU preflight with the corresponding CPU Torch/Warp wheels, Python 3.12 and explicit SciPy confirmed `--help`, one-world initialization, reset, and a finite zero-action step. No optimizer, CUDA runtime, Pod, checkpoint save/resume or policy rollout was exercised. This smoke did not change the local project's lock.
 
-The [classical PD experiment](classical-baseline.md) is native-preview evidence only. Its tracking and falls do not validate or change the remote task, reset, actuators, or policy parity gates. Milestone 3 remains unprovisioned and requires approval before renting a Pod or starting a GPU job.
+The [classical PD experiment and viewer](classical-baseline.md) use only the native preview. They do not validate or change the remote task, reset, actuators, or policy parity gates. Milestone 3 remains unprovisioned and requires approval before renting a Pod or starting a GPU job.
 
 ## Preflight
 

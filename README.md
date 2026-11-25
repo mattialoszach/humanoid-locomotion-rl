@@ -20,6 +20,7 @@ uv run --locked humanoid simulate --steps 500 --joint left_knee_joint --torque 5
 uv run --locked humanoid simulate --steps 500 --push 25 0 0 --push-steps 50
 uv run --locked humanoid baseline
 uv run --locked mjpython -m humanoid_learning simulate --viewer
+uv run --locked mjpython -m humanoid_learning simulate --viewer --pd
 uv run --locked python -m unittest discover -s tests -v
 ```
 
@@ -27,6 +28,7 @@ uv run --locked python -m unittest discover -s tests -v
 - `simulate` emits the final joint and contact state in headless mode. `--joint` filters telemetry and, with `--torque`, applies constant joint torque in N·m. `--push` applies a world-frame force in N to the pelvis CoM for the first `--push-steps` physics steps (default: one).
 - `baseline` emits four matched five-second trials: zero torque and bounded home-pose PD, each under gravity alone and with one forward push. It verifies the pinned preview XML and reports the resolved joint settings, tracking, contact, and fall metrics. See the [experiment results](docs/classical-baseline.md).
 - The macOS viewer opens paused. Press **Space** to run/pause and **R** to reset. Inspect actuator controls in the viewer's Control panel. Use `--assets /path/to/xmls` after a subcommand if the assets are stored elsewhere. No assets are downloaded implicitly.
+- Add `--pd` to start and reset at the nominal home joint angles and apply bounded PD each physics step. This mode owns all motor controls and cannot be combined with `--torque`. The base is still free and the robot still falls. Without `--pd`, the viewer uses the raw preview pose and default zero torque.
 
 ## Project notes
 

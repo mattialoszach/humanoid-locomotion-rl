@@ -1,5 +1,6 @@
 """Load and inspect the pinned Unitree G1 preview and raw training models."""
 
+from hashlib import sha256
 from pathlib import Path
 
 import mujoco
@@ -7,6 +8,7 @@ import numpy as np
 
 DEFAULT_ASSET_DIR = Path("third_party/unitree_rl_mjlab/src/assets/robots/unitree_g1/xmls")
 PREVIEW_XML = "scene_g1.xml"
+PREVIEW_SHA256 = "f96a137240a2ed248e115fb6e5253959a54cc23216188ac538456d2ac179b6fd"
 TRAINING_XML = "g1.xml"
 BASE_BODY = "pelvis"
 ACTUATED_JOINTS = 29
@@ -17,6 +19,15 @@ def load_model(xml_path: Path) -> mujoco.MjModel:
     if not xml_path.is_file():
         raise FileNotFoundError(f"Model not found: {xml_path}. Fetch the pinned assets in README.md.")
     return mujoco.MjModel.from_xml_path(str(xml_path.resolve()))
+
+
+def load_pinned_preview(xml_path: Path) -> mujoco.MjModel:
+    """Verify the preview XML before applying nominal PD settings to it."""
+    if not xml_path.is_file():
+        raise FileNotFoundError(f"Model not found: {xml_path}. Fetch the pinned assets in README.md.")
+    if sha256(xml_path.read_bytes()).hexdigest() != PREVIEW_SHA256:
+        raise ValueError("Nominal PD requires the pinned scene_g1.xml from README.md.")
+    return load_model(xml_path)
 
 
 def motor_map(model: mujoco.MjModel) -> dict[str, int]:
