@@ -1,4 +1,4 @@
-"""Command-line interface for the native MuJoCo preview."""
+"""Native MuJoCo preview and offline policy checks."""
 
 import argparse
 import json
@@ -17,6 +17,7 @@ from .model import (
     load_pinned_preview,
     motor_map,
 )
+from .official_policy import DEFAULT_POLICY, check_official_policy
 from .simulation import Simulation
 
 DEFAULT_STEPS = 500
@@ -30,7 +31,7 @@ def _positive_int(text: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Inspect the installed preview assets or run a headless/interactive simulation."""
+    """Inspect or simulate the preview, or probe the official policy offline."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     inspect = commands.add_parser("inspect", help="print compiled G1 model properties as JSON")
@@ -59,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         "--push-steps", type=_positive_int, help="duration of the initial push in steps (default: 1)"
     )
     baseline = commands.add_parser("baseline", help="compare passive and bounded PD preview rollouts")
+    policy = commands.add_parser("policy-check", help="probe the pinned official ONNX actor on CPU without physics")
+    policy.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned policy.onnx")
     for command in (inspect, simulate, baseline):
         command.add_argument(
             "--assets", type=Path, default=DEFAULT_ASSET_DIR, help="directory containing scene_g1.xml and meshes"
@@ -66,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "policy-check":
+            print(json.dumps(check_official_policy(args.policy), indent=2, allow_nan=False))
+            return 0
         scene_path = args.assets / PREVIEW_XML
         if args.command == "baseline":
             print(json.dumps(run_baseline(scene_path), indent=2, allow_nan=False))

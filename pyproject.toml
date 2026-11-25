@@ -10,5 +10,8 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = ["mujoco==3.5.0", "numpy==2.2.6"]
 
+[project.optional-dependencies]
+policy = ["onnxruntime==1.32.0"]
+
 [project.scripts]
 humanoid = "humanoid_learning.cli:main"

@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-**Status:** Milestone 2 classical baseline complete. Bounded joint PD improves tracking and delays falls in the native preview but does not stabilize it. No project-trained policy or GPU run yet. The native preview is not the policy inference scene.
+**Status:** The RunPod preflight and 512-world profile passed. Milestone 4 has started with a CPU check of the bundled Unitree actor. No baseline training or closed-loop policy evaluation yet. The native preview is not the policy inference scene.
 
 ## Local quickstart
 
@@ -29,6 +29,18 @@ uv run --locked python -m unittest discover -s tests -v
 - `baseline` emits four matched five-second trials: zero torque and bounded home-pose PD, each under gravity alone and with one forward push. It verifies the pinned preview XML and reports the resolved joint settings, tracking, contact, and fall metrics. See the [experiment results](docs/classical-baseline.md).
 - The macOS viewer opens paused. Press **Space** to run/pause and **R** to reset. Inspect actuator controls in the viewer's Control panel. Use `--assets /path/to/xmls` after a subcommand if the assets are stored elsewhere. No assets are downloaded implicitly.
 - Add `--pd` to start and reset at the nominal home joint angles and apply bounded PD each physics step. This mode owns all motor controls and cannot be combined with `--torque`. The base is still free and the robot still falls. Without `--pd`, the viewer uses the raw preview pose and default zero torque.
+
+## Official policy check (CPU)
+
+After the pinned checkout above, fetch the bundled actor and run the offline probes:
+
+```sh
+git -C third_party/unitree_rl_mjlab sparse-checkout add \
+  /deploy/robots/g1/config/policy/velocity/v0/exported/policy.onnx
+uv run --locked --extra policy humanoid policy-check
+```
+
+This checks the exact policy bytes, ordered tensor interface, and repeatable action response to synthetic observations. It never loads a MuJoCo scene or sends actions to actuators. See the [results and limits](docs/official-baseline.md).
 
 ## Project notes
 
