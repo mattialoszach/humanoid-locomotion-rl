@@ -1,0 +1,88 @@
+# Milestone 0: Framework assessment and architecture
+
+Source review: **November 24, 2026**. The workspace started with a README and no package, tests, or training configuration. The host reported Darwin ARM64 and had `uv` and CPython 3.12.16 available. Neither the system Python nor the installed 3.12 interpreter initially imported MuJoCo. The project's local environment is independent of any existing MuJoCo installation.
+
+## Framework assessment
+
+The links below pin the snapshots inspected; the activity dates are commit dates, not release dates or maintenance guarantees. The throughput descriptions compare execution models, not measured performance. No on-GPU benchmarks were run.
+
+| Source inspected | G1, training and platform | Customization, deployment and terrain | Activity at snapshot |
+| --- | --- | --- | --- |
+| [Unitree RL MJLab](https://github.com/unitreerobotics/unitree_rl_mjlab/tree/1425b15f73bd4095f0df53709d7c389c3eb9e790) | Separate `Unitree-G1-Flat` (29) and `Unitree-G1-23Dof-Flat` configs; matching rough tasks. MJLab/Warp batches worlds on NVIDIA CUDA; local MuJoCo uses the same format, not the training runtime. | Small Python config layer and task MDP functions are easy to inspect. `setup.py` pins MJLab and MJWarp; `scripts/train.py` and `scripts/play.py` use RSL-RL checkpoints. Velocity runner exports ONNX; repository includes G1 velocity ONNX and deployment YAML. Basic setup docs; details live in code. Skip C++/DDS/hardware path for V1. | 2026-04-13; slower-moving integration than MJLab; pin it. |
+| [MJLab](https://github.com/mujocolab/mjlab/tree/1f48001802bd89257537c2dc16979d41b9686e86), [compatible tag v1.2.0](https://github.com/mujocolab/mjlab/tree/v1.2.0) | Own G1 flat/rough velocity tasks and RSL-RL integration. Warp batched stepping, CUDA graphs where supported; CPU evaluation is documented at v1.2.0. | Typed manager configs and task registry are a clean extension point; installed `train`, `play`, and `export-scene` at v1.2.0. Built-in G1 task is a fallback, not a drop-in adapter for Unitree's policy. Migration risk: current branch has a different dependency stack. | 2026-11-22; active, with versioned docs/source. |
+| [Unitree RL Lab](https://github.com/unitreerobotics/unitree_rl_lab/tree/4960b84732b0c2ec593dccbfe963fda1bcd7b1e3) | `Unitree-G1-29dof-Velocity`; NVIDIA PhysX via Isaac Lab. README targets Isaac Sim 5.1.0 / Isaac Lab 2.3.0, not current Isaac Lab `main`. Training on supported NVIDIA systems, not this Mac. | Manager config has terrain support; `scripts/rsl_rl/play.py` exports JIT/ONNX. G1 sim-to-sim code exists, but adds a USD/PhysX-to-MJCF port and external C++ deployment tooling. Narrow setup docs, readable task configs. | 2025-11-19; older Unitree integration snapshot. |
+| [Isaac Lab](https://github.com/isaac-sim/IsaacLab/tree/587fc82267b330e18eb9e2e2718c90be84c6ada8) | G1 flat/rough tasks (including an explicitly named rough 29-DoF variant); GPU-oriented Linux/Windows stack, with PhysX and Newton backends documented in the inspected branch. | Extensive docs, terrain generation and richer sensor ecosystem; larger install and more moving parts. PyTorch policy/ONNX is portable only with matching robot, wrappers, and control. Strong alternative if future sensor/terrain work justifies the migration. | 2026-11-24; active, broad framework. |
+| [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground/tree/6af9b56ad43c9e10c58f823ef2b868f1fcfbac15) | Current tree uses `reaf-sim`, MuJoCo/Warp and optional RSL-RL; includes a G1 device and whole-body tracking example. The older G1 joystick flat/rough locomotion, JAX/MJX/Brax training, and sim-to-sim script are in `rss2025`, not the current package's baseline workflow. CPU/macOS examples exist. | Good examples and reference reward/randomization code. Choose a specific generation to reproduce; legacy policy conversion and observation assembly are different from Unitree's PyTorch path. Not the shortest route to our 29-actuator baseline. | 2026-11-24; active, with a notable API/workflow transition. |
+| [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/eea4c7431b63da8278b0ff31638e0b0e941cec0e/unitree_g1) | Asset library, not training; several G1 MJCF variants, including position-controlled native/MJX variants and hands. Native MuJoCo works locally. | Useful independent model/reference and per-model license. Several plausible G1 models are exactly why a name match alone cannot prove policy compatibility. Terrain belongs to the consuming framework. | 2026-11-23 (repo); G1 model changelog is separate. |
+| [RSL-RL](https://github.com/leggedrobotics/rsl_rl/tree/4c9900fe242805266b30a91cd75302a6ad376833) | PyTorch PPO library, not physics or robot assets. Works on vectorized rollouts; actual throughput is environment- and device-dependent. | Small `OnPolicyRunner`/`PPO`/rollout-storage interface, checkpoint and inference/export methods. Read version 5.0.1 for our baseline, not the surveyed 6.0.0 branch. Terrain and parity are application responsibilities. | 2026-11-20; evolving API. |
+| [MuJoCo](https://github.com/google-deepmind/mujoco/tree/81481572af0311f3a9516551cbdb493c981d3a47), [3.5.0 API](https://mujoco.readthedocs.io/en/3.5.0/python.html) | CPU physics and native viewer on Apple Silicon; loads MJCF, does not bundle G1 or PPO. Warp is a separate accelerator. | Precise API/XML docs and direct access to model/data, useful for contact and controller tests. A portable inference host, not the massively parallel trainer. | 2026-11-24; active. |
+
+## Decision
+
+**Use Unitree RL MJLab's 29-actuator flat task as the first baseline candidate.** It combines a vendor-maintained task and bundled policy with an inspectable PyTorch PPO configuration and a MuJoCo-native route to CPU playback. Use native MuJoCo 3.5.0 in a separate, locked local Python 3.12 environment. Prefer CPU ONNX Runtime for inference once parity is proven; ONNX is not a complete simulator or controller artifact. If the vendor release cannot pass the pinned registry, checkpoint, or rollout gates without substantial patches, prefer MJLab's built-in G1 flat task over a large fork. Give it a separate artifact contract and do not reuse the Unitree policy on it by default.
+
+```text
+RunPod/Linux CUDA: Unitree task -> vectorized MJLab / MuJoCo Warp -> RSL-RL PPO
+                                -> checkpoint + resolved scene + policy + I/O manifest
+Mac/CPU:          command -> ordered observations -> ONNX actor -> joint targets
+                           -> native MuJoCo actuator forces -> step -> feedback
+```
+
+The raw preview scene is an independent, first-step instrument, not the lower row of that policy pipeline. Import the *resolved* training scene and actuator configuration for inference. Only move small, checksummed artifacts across the boundary. See [G1 model](g1-model.md) and [RunPod plan](runpod.md).
+
+### Baseline contract to freeze at Milestone 4
+
+- **Timing and actuation.** The inspected Unitree task uses 0.005 s physics steps and decimation 4: 200 Hz physics and 50 Hz policy, not the illustrative 500/50. Hold each target across four physics steps. `q_target = q_default + scale * action`, with per-joint scale `0.25 * effort_limit / stiffness` and upstream action clip unset. MJLab builds force-limited MuJoCo position actuators; the idealized effort is `Kp * (q_target - q) - Kd * qvel`, with additional dynamics from armature and contact, not direct policy torque. Apply PD once; do not apply a second controller to a position motor or infer target clipping from the word “normalized.” See the pinned [task](https://github.com/unitreerobotics/unitree_rl_mjlab/tree/1425b15f73bd4095f0df53709d7c389c3eb9e790/src/tasks/velocity) and [actuator source](https://github.com/mujocolab/mjlab/blob/v1.2.0/src/mjlab/actuator/builtin_actuator.py).
+- **Actor input order.** Gyro (3, local IMU frame, rad/s), projected gravity (3, unit vector in base coordinates), twist command (3, forward/left/yaw in m/s, m/s, rad/s), phase (2, sine/cosine at 0.6 s period; zeroed near zero command), joint position error (29 rad), relative joint velocity (29 rad/s), previous action (29); total 98, history one. Critic adds base-frame linear velocity, foot heights/air time/contacts and compressed contact forces, without actor corruption. Do not add the exact simulated linear velocity to the actor when reproducing the reference. Freeze measured slices, signs, scales, offsets and normalization; don't assume sensor frames from term names alone.
+- **Rewards and the MDP.** Start with the original task, including tracking, posture, gait/contact and smoothness terms rather than enabling all imaginable penalties. The upstream task resamples commands every 3–8 s, allocates 5% standing commands, and grows command ranges with a curriculum. Linear tracking is `exp(-(||v_xy - c_xy||² + 2*v_z²)/0.25)` in the robot frame. Angular tracking is `exp(-((w_z - c_z)² + 0.05*||w_xy||²)/0.5)`. Task code distinguishes a tilt termination (70°) from the 20 s training time limit; verify timeout bootstrapping and per-world reset in actual rollouts. Log reward values separately. A posture reward can discourage useful steps and a gait/phase reward can encourage stepping when a quiet stop is desired; compare behavior with physical metrics before changing weights.
+- **Learning.** Reuse the upstream actor and critic (ELU MLPs `[512, 256, 128]`, running observation normalization, Gaussian actor for exploration). PPO samples `24 * num_envs` transitions per rollout, estimates advantages by discounted TD residuals (GAE, `gamma=0.99`, `lambda=0.95`), and constrains changes using probability-ratio clipping (`0.2`) and adaptive learning rate against a KL target. The critic learns value targets; entropy maintains exploration. Export the deterministic actor and verify where normalization runs, rather than applying it again. This is a launch baseline, not evidence of learned behavior.
+- **Checked so far.** The pinned upstream task registered, reset and took one zero-action step with finite reward on ARM64 CPU in a separate temporary environment. Observed sizes were actor `[1, 98]`, critic `[1, 113]`, actions `[1, 29]`. The [shipped velocity ONNX](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/deploy/robots/g1/config/policy/velocity/v0/exported/policy.onnx) (SHA-256 `2a66ca6336eadb3c0b34b557763f3e06d01ff8fcf6260dd4cedbd69d6093fc28`) ran a `[1, 98]` float32 zero tensor in CPU ONNX Runtime 1.32.0 and returned finite `[1, 29]` actions; its metadata order matches the actor terms and its graph includes input preprocessing. This is not training checkpoint equivalence or closed-loop locomotion. Its deployment YAML and three-decimal ONNX metadata are not substitutes for a full-precision resolved manifest.
+
+## Roadmap
+
+| Milestone | Scope and gate |
+| --- | --- |
+| 0 Research | Pin sources, choose the 29-actuator model and separate environments; identify risks and define success. |
+| 1 Local simulation | Load/render, verify joint/actuator mapping and cross-XML structure; read state/contact, reset, step, and perturb on CPU without changing the XML. Numerical stability, not balancing, is the gate. |
+| 2 Classical baseline | Use nominal joint targets and bounded PD without a fixed base. Measure tracking, contact and fall behavior under gravity/pushes before changing gains. Document why independent PD may not balance a floating body. |
+| 3 Remote infrastructure | Lock the compatible CUDA stack and image; verify a tiny headless rollout, checkpoint save/resume and artifact transfer; then profile approved environment counts. |
+| 4 Official baseline | Test bundled ONNX first; freeze the original config, rewards, obs/actions/commands/reset semantics. Reproduce with a budget-approved run and verify matched native playback. |
+| 5 Standing | Compare zero-command behavior of a unified controller versus standalone training only if useful. Run repeatable initial-state/push trials. |
+| 6 Unified commands | Add forward, reverse, lateral, turning, transitions and stops progressively; change one hypothesis per experiment. |
+| 7 Robustness | Evaluate held-out seeds, pushes, state perturbations, friction, mass, actuator and sensor variation. Measure losses in performance versus nominal; no rough terrain in V1. |
+| 8 Local inference | Load the policy bundle on CPU; add keyboard/programmatic commands, telemetry, reset/perturbations and optional video. Pass numerics and evaluation gates without RunPod access. |
+
+```text
+README.md, AGENTS.md, pyproject.toml, uv.lock
+src/humanoid_learning/  local model inspection, simulation and viewer
+tests/                 local unit/integration tests
+docs/                  architecture, G1 model, RunPod
+scripts/               optional setup/experiment helpers as needed
+configs/               planned: experiment overrides and evaluation protocols
+infrastructure/runpod/ planned: Linux environment lock and launcher
+experiments/           planned: small versioned hypotheses/results notes
+third_party/           ignored: pinned upstream assets
+artifacts/, logs/      ignored: checkpoints, policy bundles, training outputs
+```
+
+Extend the local package with control, inference, and evaluation only when needed. For each experiment record hypothesis, one planned change, seed(s), configuration/commit, results, conclusion and next test. For remote run metadata and logging, see [RunPod](runpod.md#artifacts-and-observability).
+
+## Risks and gates
+
+| Risk | Mitigation / release gate |
+| --- | --- |
+| Upstream dependency drift (including PyTorch indices, Warp CUDA build and driver) | Pin vendor commit, resolved Linux dependencies, image digest and host driver. Review the published package metadata as well as the source tag; v1.2.0's development lock does not match Unitree's Warp constraint. Test imports, device kernels, checkpointing and export before scaling. |
+| Same G1 label, different model or joint order | Assert 29 name-to-action matches and compare resolved link transforms/inertias, joint/force limits, contacts, offsets, actuator gains/dynamics, and solver/timestep. Do not run a policy on the raw preview scene. |
+| Model vs policy input drift | Version the artifact schema, including term order, frames, phase/reset clock, clipping/history, full-precision scales, `q_default` and normalization. Fail closed on missing/mismatched data. Compare original Torch vs ONNX across recorded observations, not just zeros. |
+| MuJoCo CPU vs Warp behavior | Compare controlled one-step actuation/contact and short trajectories under matching inputs. Solver differences/randomization can diverge over longer horizons; use metric tolerances and paired seeds, not bit-identical trajectories. |
+| Training appears good while the gait exploits physics | Log contacts, action-rate/effort, slip, orientation and height as well as reward and RMSE. Replay at original timing. Evaluate held-out seed and command transitions, including zero-command and force-based pushes. |
+| OOM, spot loss, storage or unlicensed redistribution | Checkpoint and export to persistent storage; restart-test and copy artifacts out. Don’t commit mesh mirrors or checkpoint binaries; retain provenance and upstream license. Measure peak memory and contact capacity when scaling. |
+
+## V1 definition of done
+
+These are provisional engineering thresholds. Freeze protocols, seed lists, windows and fall rules before comparing candidate policies; version and justify changes after baseline measurement.
+
+- **Repeatable:** Locked local and Linux setup; approved training run with seed/commit/resolved config and TensorBoard log; saved checkpoint can resume on a fresh Pod; matched, checksummed ONNX, scene/assets and manifest run on Mac CPU without a GPU or network. Compare Torch and ONNX raw actions on recorded inputs (`atol=1e-5`, `rtol=1e-4` initially), then pass named mapping and one-step native/Warp checks.
+- **Locomotion:** One policy stands at zero command for at least 60 simulated seconds without falling. Freeze 100 held-out 20-second episodes, 20 each for stand, forward at 0.5 m/s, reverse at -0.25 m/s, lateral at ±0.25 m/s, and turn at ±0.5 rad/s. Include moving-to-stop segments in all four moving profiles. Require ≥90% unassisted survival, per-mode reporting, active-window forward RMSE ≤0.15 m/s, reverse/lateral axis RMSE ≤0.15 m/s, and yaw RMSE ≤0.20 rad/s for turns. Measure the final ten seconds of each active hold (before the stop). Report RMSE on available samples and include all falls in survival; do not discard failed runs. Stopping means speed <0.10 m/s and yaw speed <0.15 rad/s for the final two seconds without falling.
+- **Recovery and physics:** Separately repeat a horizontal 30 N pelvis CoM push for 0.10 s in held-out directions during standing; ≥90% of 20 trials stay upright and regain the stopping thresholds within 2 s of release. Use a documented tilt/height or non-foot-ground fall definition fixed by the evaluator; log counts, standing duration, slip, base tilt/height, joint-limit violation, torque saturation and `∫Σ|τ*qvel|dt` (mechanical work magnitude, not electrical energy). No non-finite states or out-of-bounds actuator commands/forces relative to the resolved contract.
+- **Usability:** Native interactive view with reset, disturbance, standing and movement commands, telemetry, and a headless JSON/CSV evaluation route. Report policy latency and meet <20 ms p95 for individual CPU inference calls on the target Mac. No hardware, terrain sensing, navigation, manipulation or rough-terrain training is required.

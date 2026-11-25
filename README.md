@@ -1,2 +1,33 @@
-# humanoid-locomotion-rl
-Learning humanoid balance and locomotion through deep RL and GPU-accelerated MuJoCo simulation
+# Humanoid Locomotion RL
+
+A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
+
+**Status:** Milestone 0 research and a Milestone 1 local preview. No project-trained policy, standing controller, or GPU run yet. The preview drops an unbalanced floating-base robot; falling is expected. It is not the policy inference scene.
+
+## Local quickstart
+
+Use `uv` (tested with 0.13.8) and Git from the repository root. The local lock installs MuJoCo and NumPy, not PyTorch, Warp, CUDA, or Isaac Sim. A standalone MuJoCo app does not install the Python bindings into this environment.
+
+```sh
+uv sync --locked
+git clone --filter=blob:none --no-checkout https://github.com/unitreerobotics/unitree_rl_mjlab.git third_party/unitree_rl_mjlab
+git -C third_party/unitree_rl_mjlab sparse-checkout set --no-cone /LICENCE '/src/assets/robots/unitree_g1/xmls/**'
+git -C third_party/unitree_rl_mjlab checkout --detach 1425b15f73bd4095f0df53709d7c389c3eb9e790
+
+uv run --locked humanoid inspect --joint left_knee_joint
+uv run --locked humanoid inspect --compare-training-xml
+uv run --locked humanoid simulate --steps 500 --joint left_knee_joint --torque 5
+uv run --locked humanoid simulate --steps 500 --push 25 0 0 --push-steps 50
+uv run --locked mjpython -m humanoid_learning simulate --viewer
+uv run --locked python -m unittest discover -s tests -v
+```
+
+- `inspect` emits JSON, including the preview reset state and the compiled model's joint, body, and collider properties. Use `--compare-training-xml` on an unfiltered inspection to compare the two MJCF inputs.
+- `simulate` emits the final joint and contact state in headless mode. `--joint` filters telemetry and, with `--torque`, applies constant joint torque in N·m. `--push` applies a world-frame force in N to the pelvis CoM for the first `--push-steps` physics steps (default: one).
+- The macOS viewer opens paused. Press **Space** to run/pause and **R** to reset. Inspect actuator controls in the viewer's Control panel. Use `--assets /path/to/xmls` after a subcommand if the assets are stored elsewhere. No assets are downloaded implicitly.
+
+## Project notes
+
+- [Framework assessment, architecture, roadmap, and V1 acceptance](docs/architecture.md)
+- [G1 model, coordinates, and how to interpret telemetry](docs/g1-model.md)
+- [RunPod environment and artifact plan](docs/runpod.md)
