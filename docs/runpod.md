@@ -14,6 +14,8 @@ Keep Linux training independent from the root `uv.lock`. Start with a single NVI
 
 An isolated Darwin CPU preflight with the corresponding CPU Torch/Warp wheels, Python 3.12 and explicit SciPy confirmed `--help`, one-world initialization, reset, and a finite zero-action step. No optimizer, CUDA runtime, Pod, checkpoint save/resume or policy rollout was exercised. This smoke did not change the local project's lock.
 
+The [classical PD experiment](classical-baseline.md) is native-preview evidence only. Its tracking and falls do not validate or change the remote task, reset, actuators, or policy parity gates. Milestone 3 remains unprovisioned and requires approval before renting a Pod or starting a GPU job.
+
 ## Preflight
 
 1. **After approval**, attach a [RunPod Secure Cloud network volume](https://docs.runpod.io/storage/network-volumes) at Pod creation (normally `/workspace`; check the mount). Keep the upstream checkout on the mounted volume or link its `logs/` into it: Unitree's trainer writes relative to the checkout working directory. Write checkpoints/logs to a run-specific directory and back them up off-Pod; don't treat container disk as persistent storage.

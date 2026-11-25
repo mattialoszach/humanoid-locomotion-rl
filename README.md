@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-**Status:** Milestone 0 research and a Milestone 1 local preview. No project-trained policy, standing controller, or GPU run yet. The preview drops an unbalanced floating-base robot; falling is expected. It is not the policy inference scene.
+**Status:** Milestone 2 classical baseline complete. Bounded joint PD improves tracking and delays falls in the native preview but does not stabilize it. No project-trained policy or GPU run yet. The native preview is not the policy inference scene.
 
 ## Local quickstart
 
@@ -18,12 +18,14 @@ uv run --locked humanoid inspect --joint left_knee_joint
 uv run --locked humanoid inspect --compare-training-xml
 uv run --locked humanoid simulate --steps 500 --joint left_knee_joint --torque 5
 uv run --locked humanoid simulate --steps 500 --push 25 0 0 --push-steps 50
+uv run --locked humanoid baseline
 uv run --locked mjpython -m humanoid_learning simulate --viewer
 uv run --locked python -m unittest discover -s tests -v
 ```
 
 - `inspect` emits JSON, including the preview reset state and the compiled model's joint, body, and collider properties. Use `--compare-training-xml` on an unfiltered inspection to compare the two MJCF inputs.
 - `simulate` emits the final joint and contact state in headless mode. `--joint` filters telemetry and, with `--torque`, applies constant joint torque in N·m. `--push` applies a world-frame force in N to the pelvis CoM for the first `--push-steps` physics steps (default: one).
+- `baseline` emits four matched five-second trials: zero torque and bounded home-pose PD, each under gravity alone and with one forward push. It verifies the pinned preview XML and reports the resolved joint settings, tracking, contact, and fall metrics. See the [experiment results](docs/classical-baseline.md).
 - The macOS viewer opens paused. Press **Space** to run/pause and **R** to reset. Inspect actuator controls in the viewer's Control panel. Use `--assets /path/to/xmls` after a subcommand if the assets are stored elsewhere. No assets are downloaded implicitly.
 
 ## Project notes

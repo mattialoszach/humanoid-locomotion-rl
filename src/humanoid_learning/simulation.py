@@ -1,6 +1,6 @@
 """Step an unassisted floating-base G1 with optional diagnostic inputs."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from math import isfinite
 
 import mujoco
@@ -19,11 +19,22 @@ class Simulation:
         self.data = mujoco.MjData(model)
         self.reset()
 
-    def reset(self) -> None:
-        """Restore the raw MJCF pose, zero controls and remove pending forces."""
+    def reset(self, *, joint_positions_rad: Mapping[str, float] | None = None) -> None:
+        """Restore raw MJCF state with optional named hinge positions."""
+        positions = {}
+        for name, position in (joint_positions_rad or {}).items():
+            if name not in self.motors or not isfinite(position):
+                raise ValueError(f"Invalid initial hinge position for {name!r}.")
+            joint_id = self.model.joint(name).id
+            lower, upper = self.model.jnt_range[joint_id]
+            if self.model.jnt_limited[joint_id] and not lower <= position <= upper:
+                raise ValueError(f"Initial position for {name!r} is outside its range.")
+            positions[int(self.model.jnt_qposadr[joint_id])] = position
         self._push_steps = 0
         self._push_force = np.zeros(3)
         mujoco.mj_resetData(self.model, self.data)
+        for address, position in positions.items():
+            self.data.qpos[address] = position
         mujoco.mj_forward(self.model, self.data)
 
     def set_joint_torque(self, joint: str, torque_nm: float) -> None:

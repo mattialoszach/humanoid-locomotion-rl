@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .baseline import run_baseline
 from .model import (
     DEFAULT_ASSET_DIR,
     PREVIEW_XML,
@@ -53,13 +54,17 @@ def main(argv: list[str] | None = None) -> int:
     simulate.add_argument(
         "--push-steps", type=_positive_int, help="duration of the initial push in steps (default: 1)"
     )
-    for command in (inspect, simulate):
+    baseline = commands.add_parser("baseline", help="compare passive and bounded PD preview rollouts")
+    for command in (inspect, simulate, baseline):
         command.add_argument(
             "--assets", type=Path, default=DEFAULT_ASSET_DIR, help="directory containing scene_g1.xml and meshes"
         )
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "baseline":
+            print(json.dumps(run_baseline(args.assets / PREVIEW_XML), indent=2, allow_nan=False))
+            return 0
         model = load_model(args.assets / PREVIEW_XML)
         if args.command == "inspect":
             motors = motor_map(model)
