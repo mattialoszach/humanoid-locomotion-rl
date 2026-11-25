@@ -54,9 +54,9 @@ The locked Tyro parser expects a Python list literal for `--gpu-ids`; plain `0` 
 - **CUDA/task:** Torch CUDA arithmetic and a compiled Warp kernel passed. The pinned task assembled and reset on GPU; its zero-action step had finite observations and reward (`0.040507972`). Actor/critic/action widths were 98/113/29; the critic-only slices and 5 ms physics / 20 ms policy clocks matched the contract.
 - **Training/resume:** `2026-11-25_16-37-20_fresh` and `2026-11-25_16-37-46_resumed` (Pod timestamps) each ran 32 worlds × 24 steps on `cuda:0`. The second process loaded the first `model_0.pt`. TensorBoard scalars and saved parameters were finite; optimizer steps advanced 20 → 40, both observation normalizers advanced 768 → 1536, and the shared curriculum counter advanced 24 → 48. Both ONNX graphs passed validation at 98 inputs / 29 outputs and needed no sidecars.
 - **Transfer:** The remote bundle contained both checkpoints, ONNX exports, TensorBoard logs, resolved configs and provenance. SSH transfer into ignored `artifacts/runpod-preflight/` passed the archive and per-file checksums. Archive SHA-256: `9cc76fab0a9eab88b336bf88255522e01d9c6934e00597c3df6c7d24714738e9`.
-- **Limits:** This validates the setup on one GPU, not capacity or throughput at scale, learning performance, deterministic resume, or native playback parity. The smoke bundle is not a deployment bundle. No larger benchmark or baseline training run was started.
+- **Limits:** The preflight validates the setup on one GPU, not learning performance, deterministic resume, or native playback parity. The smoke bundle is not a deployment bundle. The larger profile below tests throughput separately.
 
-## 512-world profile (prepared, not run)
+## 512-world profile
 
 **Hypothesis:** One RTX PRO 4500 can run the unchanged flat task at 512 worlds with finite outputs, no reported buffer overflow, and enough sampled VRAM headroom to justify testing 1024. Count is the only tuning variable; do not change model, solver, rewards, gains, or asset revision to get a pass.
 
@@ -73,6 +73,20 @@ Set `remote_src` and `unitree_checkout` to the actual directories on the volume.
 - **Measurement:** Each phase discards its first 24-step window and reports three subsequent windows at seed 42, without video or external logging. The environment-only phase synchronizes CUDA around each window and supplies pre-generated Gaussian actions, not the learned policy. The unchanged Unitree trainer measures policy collection and PPO updates using its TensorBoard timers; their sum excludes logging and checkpoint overhead. Separate elapsed time includes both launches, warmup, saves and sampler teardown. Rates count transitions across all worlds; physics steps count four integrations per transition, not extra `forward` calls.
 - **Decision:** Require a successful run, finite boundary observations/rewards and logged PPO scalars, and no reported overflow or OOM. A sampled VRAM headroom of at least 25% is a screening rule to request a separately approved 1024-world run, not proof it will fit. `nvidia-smi` samples device-wide usage every 200 ms across both phases; it can miss short peaks, and utilization includes warmup and idle periods. Overflow detection relies on the engine's emitted diagnostics, not exhaustive instrumentation. Random-action environment timing cannot be subtracted from PPO collection timing to isolate policy cost.
 - **Evidence:** Keep `summary.json`, raw GPU samples, subprocess logs, resolved configs and upstream TensorBoard run together in the unique output directory. If a stage fails, its log remains on `/workspace` and there is no success summary; the trainer's partial files may still be under its original `logs/` directory. Archive and checksum the output before transfer (as in the preflight). This is capacity/throughput evidence, not a training or policy-quality result.
+
+### 512-world result: November 25, 2026
+
+Run `g1-512-0btpmskj` passed on the RTX PRO 4500 Blackwell, driver `595.112.07`, Python `3.11.14`. The first attempt failed at EGL import before simulation; the passing retry cleared the launcher’s inherited renderer overrides without changing the task or dependency lock. Environment-only CUDA graphs were active. Finite-output and PPO scalar checks passed with no reported buffer overflow or OOM.
+
+| Median across three measured windows | Transitions/s | Physics integrations/s |
+| --- | ---: | ---: |
+| Environment only | 20,618 | 82,474 |
+| PPO collection | 18,741 | 74,964 |
+| PPO collection plus update | 16,342 | 65,370 |
+
+The launcher elapsed time was 132 s including startup, cold kernel compilation, and saves, excluding dependency installation. The observed windows varied (environment-only 5,653–20,825 transitions/s; PPO collection plus update 10,794–16,536), so the medians are a short-run reference, not a steady-state guarantee. The 658 device-wide samples peaked at 600 MiB of 32,623 MiB (~98% sampled headroom) and 59% utilization; median utilization was 0% because the sample set includes startup and compilation. The result clears the screening gate for a separately approved 1,024-world run; it is not a capacity extrapolation or learning result.
+
+The archive and per-file checksums were verified after transfer. The results archive is on `/workspace/humanoid-locomotion-rl/profiles/` and the local copy is `artifacts/runpod-profile/g1-512-0btpmskj.tar.gz` (SHA-256 `1438947ce4291995462ecb0357c4365f92095322815180c24ba1a7369e7fe93a`).
 
 ## Artifacts and observability
 

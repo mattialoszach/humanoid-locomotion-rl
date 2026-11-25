@@ -139,8 +139,10 @@ def profile(checkout: Path, output_root: Path, worlds: int) -> Path:
     output = Path(mkdtemp(prefix=f"g1-{worlds}-", dir=output_root))
     env = os.environ | {
         "PYTHONPATH": str(checkout), "PYTHONDONTWRITEBYTECODE": "1", "CUDA_VISIBLE_DEVICES": "0",
-        "WANDB_MODE": "disabled", "MUJOCO_GL": "egl",
+        "WANDB_MODE": "disabled",
     }
+    env.pop("MUJOCO_GL", None)
+    env.pop("PYOPENGL_PLATFORM", None)
     env_args = [str(source / "profile_environment.py"), str(worlds), str(output)]
     ppo_args = training_args(worlds, output.name)
     start = perf_counter()
