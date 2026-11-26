@@ -132,6 +132,33 @@ The trainer and transfer succeeded; the [native comparison](official-baseline.md
 2. **Cap the run**: about 34 min of training at the observed rate, plus setup, compilation and transfer. Propose the same 75 min lifetime ceiling with the final 10 min reserved for collection; reconfirm the Pod quote and teardown before any launch. Save the new checkpoint and its matching final ONNX with hashes, logs and resolved configs. After the run, execute the unchanged three-speed `policy-eval` and record the per-command results; TensorBoard return is not a continuation gate.
 3. **Decide on measured progress.** If all original criteria pass, M4 passes. If they do not, consider a separately approved extension to 10,001 cumulative updates only if all three trials finish and +0.50 m/s RMSE improves by at least `0.10 m/s` versus the first checkpoint (about `0.40 m/s` or lower). This is a spend checkpoint, not a relaxed acceptance gate. If the policy is still flat, do not keep adding updates at 512: profile 1,024 worlds before a same-task scale-up, or test a forward-only command curriculum as a separate, explicitly changed task with the same native evaluation. Do not change rewards and command distribution in the same experiment.
 
+### M4 continuation result: November 26, 2026
+
+The approved `g1-512-seed42-resume-CdRNg3` run resumed the verified `model_2999.pt` on the same Pod, with the same 512 worlds, seed, resolved environment and locked dependencies. The hypothesis was that more PPO updates alone would improve tracking. At the user's direction, the run had a 3,000-update cap but no wall-clock cap or automatic teardown. Training and export returned at 15:35:01 CET after 6,000 total updates. Validation confirmed the `144,000` curriculum counter, the expected optimizer and normalizer advances, and finite TensorBoard scalars. The archive and its per-file checksums passed after transfer.
+
+The unchanged [native comparison](official-baseline.md#m4-forward-comparison) completed all three 10 s trials without falls at every checkpoint below. The final paired ONNX **failed M4**: forward RMSE missed all three allowances, and peak lateral drift at +0.50 m/s was 0.3412 m against a 0.3399 m allowance. The intermediate exports are checksum-verified CPU re-exports from saved checkpoints, evaluated diagnostically against the same frozen gate.
+
+| Total PPO updates | +0.25 m/s RMSE | +0.50 m/s RMSE | +0.75 m/s RMSE |
+| --- | ---: | ---: | ---: |
+| 3,000 (original) | 0.252 | 0.499 | 0.737 |
+| 4,502 | 0.180 | 0.368 | 0.564 |
+| 5,002 | 0.148 | 0.275 | 0.415 |
+| 5,502 | 0.179 | 0.365 | 0.562 |
+| 6,000 (final paired export) | 0.203 | 0.392 | 0.589 |
+| Allowed (Unitree + 0.05 m/s) | 0.081 | 0.084 | 0.079 |
+
+The final checkpoint improved +0.50 m/s RMSE by 0.107 m/s versus the original, meeting the criterion to consider more training but not the acceptance gate. The 5,002-update checkpoint was best among those sampled, so progress was not monotonic. The command range begins to widen on resets after the shared counter passes `120,000` (5,000 updates); the timing does not establish causation in this one seed. Compare nearby saved checkpoints before deciding whether to request another GPU run; do not assume that extending the final checkpoint will recover the earlier result.
+
+The remote run is under `/workspace/humanoid-locomotion-rl/m4/g1-512-seed42-resume-CdRNg3`. Local `artifacts/g1-training/g1-512-seed42-resume-CdRNg3/` contains `final/`, `comparison.json`, intermediate `comparison-*.json` reports, and `previews/` with the 6 s videos and the preserved 5,002-update checkpoint. These visual checks are not the scoring runs.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `final.tar.gz` | `0f25a036feb8f01fa242eed7346fdd3cb41d24020706d035cdf80448ca2304dc` |
+| `final/model_5998.pt` | `d4b259e44b873a393ff9e605a9ca4cae720ed2626d3d4fad74ef97d3ba551abb` |
+| `final/policy.onnx` | `93972849641e6c987d8480483a36a7c01d69346f9c18d1ed76d9576c9439034d` |
+| `previews/model_5000.pt` | `b67abd422ea7f34e973545221981b900686511173501c7a3ecff79c120c16328` |
+| `previews/model_5000.onnx` | `741e8e0fb7c9baaad2d5c547d186faf578cd282b53cc3156e866027d26e26aae` |
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.
