@@ -85,6 +85,38 @@ Run [`g1-512-seed42-CdRNg3`](runpod.md#m4-training-result-november-26-2026) fini
 
 Mean forward speeds are diagnostic, measured over the same post-warmup samples as RMSE. At +0.50 m/s, the candidate moved −0.002 m in world X versus +4.919 m for Unitree. A separate CPU re-export of the final checkpoint repeated these results to the displayed precision. The 501- and 1,501-update snapshots also stayed upright but averaged below 0.004 m/s forward at all three commands; a completed preview is not a completed walk.
 
-The frozen comparison is `artifacts/g1-training/g1-512-seed42-CdRNg3/comparison.json` (SHA-256 `14110e1b511d8598c1c975e91533b49db770293eea65b46396d8ec6bf759422b`). **M4 remains open.** Before another GPU run, compare deterministic playback of the saved checkpoint in the pinned upstream task against native playback to check for a difference in behavior.
+The frozen comparison is `artifacts/g1-training/g1-512-seed42-CdRNg3/comparison.json` (SHA-256 `14110e1b511d8598c1c975e91533b49db770293eea65b46396d8ec6bf759422b`). The headless native rerun reproduced that report byte-for-byte. **M4 remains open.**
 
 **Limits.** This compares nominal native forward behavior, not exact trajectories or parity with upstream beyond the first two seconds at +0.5 m/s. One seed and training duration do not explain why the actor barely moved or predict the result of a longer run. The test does not measure fall probability, zero-command standing, or push recovery. The rounded ONNX metadata is only a compatibility check; full-precision actuator settings come from the verified reference scene. M5 remains out of scope.
+
+### Upstream checkpoint diagnosis
+
+**Hypothesis.** If native inference introduced the stall, the deterministic Torch checkpoint should walk in the upstream task or produce different actions from the shipped export on the same observations. The bundled actor is the positive control.
+
+**Protocol.** `remote/compare_g1_checkpoint.py` uses the isolated CPU environment and pinned checkout from the [reference recipe](#upstream-flat-task-reference). It loads verified, trusted checkpoint weights, checks the reference reset and task contract, then runs both actors at all three fixed speeds for 10 s. Command resampling is delayed past the trial; no scene, actuator, reward or reset parameters change relative to the nominal reference. For each checkpoint step, it runs the packaged ONNX on the very same pre-step observation but applies the Torch action. Speed uses the same `(2 s, 10 s]` window; returns sum the upstream task rewards over the entire trial. This is a diagnostic, not a replacement for the native M4 gate.
+
+```sh
+run=artifacts/g1-training/g1-512-seed42-CdRNg3
+PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES='' \
+  uv run --no-project --python 3.12 --with-requirements remote/requirements-reference-macos.txt \
+  python remote/compare_g1_checkpoint.py \
+  --checkpoint "$run/final/model_2999.pt" \
+  --checkpoint-sha256 9ce00fde8624a5f1e7c1b44528fba6c47d674e50d1f08edfa4c1c1d6797330b2 \
+  --policy "$run/final/policy.onnx" \
+  --policy-sha256 505e01375bbdd301560d3dd760e35cea617ef06fe0176daeb8a0c3cfe3d94566 \
+  --output "$run/upstream-checkpoint-repeat.json"
+```
+
+**Evidence (November 26, 2026; macOS ARM64).** Both actors completed all three trials with 400 speed samples each. The checkpoint and its export agreed within a maximum absolute action error of `7.16e-7` over 1,500 candidate observations. The Torch actor still stalled and its speed RMSE matched the native result within `0.0003 m/s` at every speed.
+
+| Command (m/s) | Unitree / checkpoint mean forward speed (m/s) | Unitree / checkpoint 10 s return |
+| ---: | ---: | ---: |
+| +0.25 | +0.266 / −0.002 | 32.31 / 28.98 |
+| +0.50 | +0.514 / +0.001 | 31.44 / 25.31 |
+| +0.75 | +0.759 / +0.013 | 30.78 / 22.88 |
+
+At +0.50 m/s, the checkpoint moved −0.002 m in world X; Unitree moved +4.919 m. Unitree earned more from linear tracking (`9.50` vs `3.51`) and the gait term (`4.75` vs `3.05`), outweighing the stationary controller's smaller motion penalties. The reward already favors this known walk in the nominal task; the evidence does not justify changing rewards, gains or the evaluator first.
+
+The report with per-term returns, runtime versions and input hashes is `artifacts/g1-training/g1-512-seed42-CdRNg3/upstream-checkpoint-v1.json` (SHA-256 `b9dd64220ff4d3247ecfcc53717ca0a2e6ced1c06e938c7bbefc2171a7952813`).
+
+**Limits.** This identifies a learned behavior on the frozen nominal task rather than a native-only or export-only failure. It does not identify why PPO settled there. Nominal undiscounted returns are not the randomized training objective, and neither the paired action check nor these trials test CUDA dynamics. See the [training evidence and next decision](runpod.md#m4-continuation-proposal).
