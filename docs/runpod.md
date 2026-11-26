@@ -90,11 +90,11 @@ The archive and per-file checksums were verified after transfer. The results arc
 
 ## M4 training proposal
 
-**Approval required. No new Pod or GPU job has started.** Run one fresh seed-42 `Unitree-G1-Flat` job on one RTX PRO 4500 Blackwell with 512 worlds, the pinned image and Linux lock, and the same trainer as the profile. Keep the upstream environment, rewards, randomization, curriculum, PPO settings, 24-step rollouts and 100-update save interval. Cap this first attempt at **3,000 updates** (36,864,000 transitions) rather than the upstream 10,001. It does not reach the 5,000-update command-range expansion; a match is a hypothesis, not a promise.
+**Original proposal.** Run one fresh seed-42 `Unitree-G1-Flat` job on one RTX PRO 4500 Blackwell with 512 worlds, the pinned image and Linux lock, and the same trainer as the profile. Keep the upstream environment, rewards, randomization, curriculum, PPO settings, 24-step rollouts and 100-update save interval. Cap this first attempt at **3,000 updates** (36,864,000 transitions) rather than the upstream 10,001. It does not reach the 5,000-update command-range expansion; a match is a hypothesis, not a promise. The [actual run](#m4-training-result-november-26-2026) used a user-started Pod with no wall-clock timeout or automatic teardown at the user's direction.
 
 **Time and spend gates.** At the observed short-window PPO rates, collection plus update alone would take roughly 37–57 min, excluding setup, compilation, logging and export. Request up to **75 minutes of Pod lifetime and $1.25 USD total** for this one attempt. As checked November 26, 2026, the [Secure Cloud GPU list rate](https://www.runpod.io/gpu-models/rtx-pro-4500) is $0.72/h. Allow at most 60 GB combined container and Pod disk, no new network volume, and confirm the [combined deployment rate](https://docs.runpod.io/pods/pricing) is at most $0.80/h before creating anything (approximately $0.91 at list rates for the full window, before tax). Do not deploy if the quoted total with any applicable fees exceeds the budget, the tested GPU is unavailable, or timed teardown cannot be arranged. No substitutions, retries or extensions without approval.
 
-**After approval only:**
+**Originally proposed launch and collection steps:**
 
 1. Set the teardown deadline before deployment. Use an external, timed control-plane deletion of this specific Pod by T+75 min (independent of training or SSH) and verify it is gone; terminate earlier after successful transfer or failure. Use the Pod's own disk for scratch and copy results off-Pod. Stopping the trainer or the Pod is not equivalent to terminating billing for its disk. Reserve the last 10 minutes for collection and teardown.
 2. Use the preflight's locked venv setup, CUDA probe and a clean pinned Unitree checkout. Check for the same GPU and clear inherited renderer overrides as in the passing profile. Run the unchanged trainer below, with a unique run name. Set `train_limit_s` to the smaller of 3,585 s and the seconds remaining until T+65 min minus 15 s, and skip the launch if it is not positive. Keep the console log and reject numerical failures, OOM, or reported overflow.
@@ -109,6 +109,20 @@ The archive and per-file checksums were verified after transfer. The results arc
 
 3. On clean completion, preserve `model_2999.pt` and the final `policy.onnx` together; the runner numbers updates from zero and overwrites the same ONNX name on saves. Diff resolved configs against the reference's `training-env.yaml` and `training-agent.yaml`, allowing only the explicit launch overrides and paths, and verify finite training scalars. Bundle those configs, console and TensorBoard logs, runtime/commit provenance, checkpoint and ONNX with the upstream license and per-file checksums. Verify the transfer before teardown when possible, but do not overrun the deadline to recover artifacts. On timeout or failure, keep available diagnostics; never pair a partial checkpoint with whichever ONNX is present or claim a reproduction from an incomplete run.
 4. After teardown, use `uv run --locked --extra policy humanoid policy-eval --candidate PATH --candidate-sha256 SHA256` locally with the copied ONNX and its recorded checksum. Save the raw comparison report under `artifacts/`. The ONNX keeps its learned observation normalization; native actuation uses the same full-precision nominal scene for both actors. Record pass or fail against the [frozen margins](official-baseline.md#m4-forward-comparison). Stop at that result; no M5 experiments in this run.
+
+### M4 training result: November 26, 2026
+
+The approved run `g1-512-seed42-CdRNg3` used the existing RTX PRO 4500 Blackwell Pod with driver `595.112.07`, Ubuntu 22.04 and Python 3.11.14. The CUDA probe passed in a fresh environment installed from the hashed Linux lock, and the checkout was clean at Unitree revision `1425b15`. The Pod image digest was not independently verified. The resolved environment config matched the 512-world profile byte-for-byte, and only the run name and update cap changed in the agent config. The run completed all 3,000 updates with finite TensorBoard scalars. Training and export returned at 13:25:09 UTC; packaging finished at 13:25:14 UTC with exit code 0. The Pod was left running as requested; no further run was launched.
+
+The run is preserved at `/workspace/humanoid-locomotion-rl/m4/g1-512-seed42-CdRNg3`. The archive and per-file checksums passed after SSH transfer to `artifacts/g1-training/g1-512-seed42-CdRNg3/`. That directory also holds `training-validation.json`, `comparison.json`, and local `previews/through-3000-updates.mp4` (a 6 s visual check, not the scoring run).
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `final.tar.gz` | `6d30b0c7e4a52e336eee12e6c5c38fd22898554d90efad66e24e8ed475086961` |
+| `final/model_2999.pt` | `9ce00fde8624a5f1e7c1b44528fba6c47d674e50d1f08edfa4c1c1d6797330b2` |
+| `final/policy.onnx` | `505e01375bbdd301560d3dd760e35cea617ef06fe0176daeb8a0c3cfe3d94566` |
+
+The trainer and transfer succeeded; the [native comparison](official-baseline.md#first-trained-candidate-november-26-2026) did not. Do not resume or launch another GPU job without separate approval.
 
 ## Artifacts and observability
 

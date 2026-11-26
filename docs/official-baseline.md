@@ -73,4 +73,18 @@ On macOS ARM64, 10 and 20 seconds both finished at the requested duration. World
 
 The official report is `artifacts/g1-reference/m4-official-forward-v1.json` (SHA-256 `e671fb4980da9c53ded5be57f50d1c7292355fff8afeaebb16da35d26d580790`); it records the reference manifest and actor checksums. An identical-actor control repeated all scores. The already-transferred four-update 512-world profiling export also loaded and ran, but fell in all three trials at about 1.38 s, before the scoring window. That negative control is `artifacts/g1-reference/m4-profile-smoke-v1.json` (SHA-256 `3ec05b80403d205cf1386beef8544b10336504c217d6ee50017e11f3dc2ff6fb`), not a reproduction run.
 
-**Limits and next gate.** This compares nominal native forward behavior, not exact trajectories or parity with upstream beyond the first two seconds at +0.5 m/s. It does not measure a fall probability, robustness across seeds, standing, or push recovery. The rounded ONNX metadata is only a compatibility check; full-precision actuator settings come from the verified reference scene. Use only an export from the [approved, pinned training recipe](runpod.md#m4-training-proposal), with training provenance and a matching checkpoint. M4 is not complete until that candidate is evaluated and passes; M5 remains out of scope.
+### First trained candidate: November 26, 2026
+
+Run [`g1-512-seed42-CdRNg3`](runpod.md#m4-training-result-november-26-2026) finished all 3,000 updates. Its final ONNX passed the format and metadata checks. In the frozen comparison on macOS ARM64, both actors completed all three 10-second trials without a fall. The candidate met the drift allowance at each speed, but missed all three forward RMSE allowances:
+
+| Command (m/s) | Official RMSE (m/s) | Candidate RMSE (m/s) | Candidate mean forward speed (m/s) | Candidate peak lateral drift (m) |
+| ---: | ---: | ---: | ---: | ---: |
+| +0.25 | 0.0313 | 0.2516 | −0.0016 | 0.044 |
+| +0.50 | 0.0337 | 0.4990 | +0.0011 | 0.094 |
+| +0.75 | 0.0292 | 0.7370 | +0.0133 | 0.146 |
+
+Mean forward speeds are diagnostic, measured over the same post-warmup samples as RMSE. At +0.50 m/s, the candidate moved −0.002 m in world X versus +4.919 m for Unitree. A separate CPU re-export of the final checkpoint repeated these results to the displayed precision. The 501- and 1,501-update snapshots also stayed upright but averaged below 0.004 m/s forward at all three commands; a completed preview is not a completed walk.
+
+The frozen comparison is `artifacts/g1-training/g1-512-seed42-CdRNg3/comparison.json` (SHA-256 `14110e1b511d8598c1c975e91533b49db770293eea65b46396d8ec6bf759422b`). **M4 remains open.** Before another GPU run, compare deterministic playback of the saved checkpoint in the pinned upstream task against native playback to check for a difference in behavior.
+
+**Limits.** This compares nominal native forward behavior, not exact trajectories or parity with upstream beyond the first two seconds at +0.5 m/s. One seed and training duration do not explain why the actor barely moved or predict the result of a longer run. The test does not measure fall probability, zero-command standing, or push recovery. The rounded ONNX metadata is only a compatibility check; full-precision actuator settings come from the verified reference scene. M5 remains out of scope.

@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-**Status:** The bundled Unitree actor runs live in native MuJoCo, with two seconds verified against upstream. It completed all three [M4 comparison walks](docs/official-baseline.md#m4-forward-comparison). The capped 512-world reproduction run awaits [budget approval](docs/runpod.md#m4-training-proposal). The raw preview is separate from the policy scene.
+**Status:** The bundled Unitree actor runs live in native MuJoCo, with two seconds verified against upstream. Our first [512-world training run](docs/runpod.md#m4-training-result-november-26-2026) finished, but the checkpoint stayed mostly in place and [missed the M4 walking gate](docs/official-baseline.md#first-trained-candidate-november-26-2026). The raw preview is separate from the policy scene.
 
 ## Local quickstart
 

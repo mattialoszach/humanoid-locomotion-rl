@@ -6,6 +6,8 @@ Use the 29-actuator, no-articulated-hand G1 from [Unitree RL MJLab, `1425b15`](h
 
 Compiled on macOS ARM64 with native MuJoCo 3.5.0; the resolved task was also constructed in a **separate** temporary upstream CPU environment (not the local CLI's dependency set). The [RunPod CUDA preflight](runpod.md) separately confirmed the resolved task's 5 ms physics step, decimation 4, 98 actor and 113 critic inputs, and 29 actions on the GPU. That does not establish raw-preview policy compatibility.
 
+The [M4 trained-candidate comparison](official-baseline.md#first-trained-candidate-november-26-2026) uses the same resolved nominal scene and actuator settings for both actors, never the raw preview.
+
 | Quantity | Local `scene_g1.xml` | Raw training `g1.xml` | Resolved `Unitree-G1-Flat` |
 | --- | --- | --- | --- |
 | `nq`, `nv` | 36, 35 | 36, 35 | 36, 35 |
