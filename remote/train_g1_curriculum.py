@@ -1,4 +1,4 @@
-"""Resume the paired M4 curriculum experiment using the pinned Unitree trainer."""
+"""Resume an M4 curriculum experiment using the pinned Unitree trainer."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import re
 import subprocess
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -16,7 +16,7 @@ from profile_g1 import SEED, STEPS, TASK, UNITREE_REV, clean_checkout
 if TYPE_CHECKING:
     from scripts.train import TrainConfig
 
-Arm = Literal["control", "delayed"]
+Arm = Literal["control", "delayed", "delayed-extension"]
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
 PARENT_ITERATION = 4900
 PARENT_COUNTER = 117_648
@@ -27,7 +27,29 @@ EXPANSION_COUNTER = 120_000
 FINAL_COUNTER = PARENT_COUNTER + UPDATES * STEPS
 
 
+@dataclass(frozen=True)
+class ParentCheckpoint:
+    run: str
+    iteration: int
+    counter: int
+    sha256: str
+
+
+PAIRED_PARENT = ParentCheckpoint(PARENT_RUN, PARENT_ITERATION, PARENT_COUNTER, PARENT_SHA256)
+DELAYED_PARENT = ParentCheckpoint(
+    run="2026-11-26_17-12-42_g1-curriculum-u2v56qi7vqtj6n-delayed",
+    iteration=5199,
+    counter=FINAL_COUNTER,
+    sha256="b05042dfe38f22939b01e21be98fb8ea81270a5e60bbfaff1fe6cb762f1e4624",
+)
+
+
+def checkpoint_for(arm: Arm) -> ParentCheckpoint:
+    return DELAYED_PARENT if arm == "delayed-extension" else PAIRED_PARENT
+
+
 def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
+    parent = checkpoint_for(arm)
     stages = cfg.env.curriculum["command_vel"].params["velocity_stages"]
     if stages != [
         {"step": 0, "lin_vel_x": (-0.5, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-1.0, 1.0)},
@@ -39,8 +61,8 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
     # The startup reset runs at counter zero, before the strict stage-one test.
     ranges.lin_vel_x = stages[0]["lin_vel_x"]
     ranges.lin_vel_y = stages[0]["lin_vel_y"]
-    if arm == "delayed":
-        stages[1]["step"] = FINAL_COUNTER
+    if arm != "control":
+        stages[1]["step"] = parent.counter + UPDATES * STEPS
 
     cfg.env.scene.num_envs = WORLDS
     cfg.env.seed = cfg.agent.seed = SEED
@@ -48,13 +70,13 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
     cfg.agent.logger = "tensorboard"
     cfg.agent.run_name = run_name
     cfg.agent.resume = True
-    cfg.agent.load_run = rf"^{re.escape(PARENT_RUN)}$"
-    cfg.agent.load_checkpoint = rf"^model_{PARENT_ITERATION}\.pt$"
+    cfg.agent.load_run = rf"^{re.escape(parent.run)}$"
+    cfg.agent.load_checkpoint = rf"^model_{parent.iteration}\.pt$"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arm", choices=("control", "delayed"))
+    parser.add_argument("arm", choices=("control", "delayed", "delayed-extension"))
     parser.add_argument("run_name")
     parser.add_argument("--resolve-only", type=Path, metavar="CONFIG_DIR")
     args = parser.parse_args()
@@ -89,13 +111,14 @@ def main() -> None:
     log_root = Path("logs/rsl_rl") / cfg.agent.experiment_name
     if any(log_root.glob(f"*_{args.run_name}")):
         raise ValueError(f"Run name already exists: {args.run_name}")
-    parent = log_root / PARENT_RUN / f"model_{PARENT_ITERATION}.pt"
-    with parent.open("rb") as stream:
-        if sha256(stream.read()).hexdigest() != PARENT_SHA256:
+    parent = checkpoint_for(args.arm)
+    path = log_root / parent.run / f"model_{parent.iteration}.pt"
+    with path.open("rb") as stream:
+        if sha256(stream.read()).hexdigest() != parent.sha256:
             raise ValueError("Parent checkpoint checksum mismatch.")
         stream.seek(0)
         state = torch.load(stream, map_location="cpu", weights_only=True)
-    if state["iter"] != PARENT_ITERATION or state["infos"]["env_state"]["common_step_counter"] != PARENT_COUNTER:
+    if state["iter"] != parent.iteration or state["infos"]["env_state"]["common_step_counter"] != parent.counter:
         raise ValueError("Parent iteration or curriculum counter mismatch.")
     launch_training(TASK, cfg)
 

@@ -177,6 +177,10 @@ The [CPU results](official-baseline.md#paired-test-of-expansion-timing) favored 
 
 The remote bundle is under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v56qi7vqtj6n`. The verified local copy is under `artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/`, with archive hashes in `download-checksums.json` and file hashes in `transfer/SHA256SUMS`. The paired CPU manifest at `cpu-eval/manifest.json` has SHA-256 `55d104e929c1f49488b8fceb93b2a23b16b12a7fdc17c7059f2033cb30d92c3b`.
 
+### M4 delayed extension
+
+**Hypothesis.** Another 300 updates with the first-stage command ranges can improve the delayed checkpoint's forward tracking and sideways drift. The `delayed-extension` mode of the [upstream launcher](../remote/train_g1_curriculum.py) resumes the verified delayed `model_5199.pt` at 5,202 cumulative updates. It moves the expansion threshold to the final counter of 132,048, which keeps the narrower ranges through update 5,502. Use the same 512 worlds, seed, rewards and PPO settings. Compare each saved checkpoint on the three frozen M4 trials before choosing another run.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.
