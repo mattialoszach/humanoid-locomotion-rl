@@ -169,6 +169,14 @@ The candidate parent is preserved at `command-range-v1/checkpoints/model_4900.pt
 
 The paired launcher [uses Unitree's upstream trainer](../remote/train_g1_curriculum.py) from the clean pinned checkout. Both arms start with the first-stage bounds because the upstream trainer resets the environment at counter zero before loading the checkpoint and the curriculum uses a strict `>` test. The control widens at the first reset after 120,000. The delayed arm uses 124,848, the counter at its final save, so its first-stage bounds cover the experiment. The arms differ in that threshold and their log names. In the isolated CPU preflight, the real task reset applied both schedules at the expected counters, and each arm took a finite zero-action step.
 
+### M4 paired curriculum result
+
+Both approved arms ran on November 26, 2026 on a user-started RTX PRO 4500 Blackwell Pod with a mounted workspace and the pinned Linux dependencies. Control training took 4 min 52 s and delayed training took 4 min 47 s, including process startup and exports. The CUDA preflight passed. Both resolved configs matched the prior task with the documented startup ranges and their respective schedule thresholds. Validation checked the exact resume path, all four saved counters per arm, the expected optimizer and normalizer advances, finite training scalars and the final exports.
+
+The [CPU results](official-baseline.md#paired-test-of-expansion-timing) favored delaying the expansion at the two later saves. The final delayed actor improved tracking at every speed relative to the parent and control, with two lateral drift misses and three forward RMSE misses. Keep the extension from the original 6,000-update checkpoint on hold. The delayed schedule has the better evidence for a separately approved follow-up. A follow-up that holds the narrow ranges longer needs a new threshold beyond its run's final counter.
+
+The remote bundle is under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v56qi7vqtj6n`. The verified local copy is under `artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/`, with archive hashes in `download-checksums.json` and file hashes in `transfer/SHA256SUMS`. The paired CPU manifest at `cpu-eval/manifest.json` has SHA-256 `55d104e929c1f49488b8fceb93b2a23b16b12a7fdc17c7059f2033cb30d92c3b`.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.

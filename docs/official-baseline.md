@@ -158,3 +158,22 @@ Upstream MJLab CPU playback of the 4,902-, 5,002- and 5,102-update Torch actors 
 **Limits.** This is one seed and three nominal forward commands. The checkpoint counter locates the threshold, while actual wide-range exposure begins on resets and resamples. Tracking before and after the threshold can also vary with the training trajectory. The sweep leaves the effect of the wider command distribution on randomized training and performance on wider commands unresolved. See the [decision on further training](runpod.md#m4-training-decision-after-the-cpu-sweep).
 
 The local reports, source hashes and reproduction script are under `artifacts/g1-training/g1-512-seed42-resume-CdRNg3/command-range-v1/`. The `manifest.json` records the checkpoint counters, checkpoint and ONNX hashes, native report hashes and package versions. Its SHA-256 is `01b316636ab45114dc9120136a0dff758ff6217b729a2e3d2c699e0ae78acd3e`. Each `upstream-*.json` records the input hashes and matched-action results.
+
+### Paired test of expansion timing
+
+**Hypothesis.** Holding the first-stage command ranges for 300 more updates from the 4,902-update checkpoint improves nominal tracking relative to a matched run that widens on the original schedule.
+
+**Protocol.** Both seed-42 arms resumed the same actor, critic, optimizer, normalizers and shared counter on one RTX PRO 4500 with 512 worlds. At startup both used the first-stage forward and lateral bounds. The control widened after counter 120,000 and the delayed arm held those bounds through the final counter of 124,848. The upstream runner numbered the first update from the parent's saved iteration. The table pairs saves by cumulative updates and counter. Final ONNX graphs came from the trainer. Earlier actors were re-exported on CPU and scored with the same native gate. Across all eight graphs, the maximum synthetic Torch/ONNX action probe error was `3.82e-6`. See the [RunPod validation and artifacts](runpod.md#m4-paired-curriculum-result).
+
+**Evidence (November 26, 2026).** All 24 candidate trials finished without falls. The forward RMSE columns below are in m/s, in command order +0.25, +0.50, +0.75 m/s. The M4 allowances were 0.0813, 0.0837 and 0.0792 m/s.
+
+| PPO updates | Counter | Control RMSE | Delayed RMSE | Drift misses (control / delayed) |
+| ---: | ---: | --- | --- | --- |
+| 4,903 | 117,672 | 0.0553 / 0.1658 / 0.3154 | 0.0558 / 0.1701 / 0.3189 | 1 / 2 |
+| 5,003 | 120,072 | 0.0941 / 0.2232 / 0.3872 | 0.1376 / 0.2747 / 0.4312 | 2 / 1 |
+| 5,103 | 122,472 | 0.2208 / 0.4137 / 0.6157 | 0.0601 / 0.1665 / 0.2977 | 3 / 2 |
+| 5,202 | 124,848 | 0.2384 / 0.4396 / 0.6471 | 0.1016 / 0.2072 / 0.3397 | 2 / 2 |
+
+The control led on forward RMSE at the first save past the threshold. The delayed arm led at both later saves and ended with lower RMSE than the parent at all three speeds. At +0.50 m/s it improved from the parent's 0.2695 m/s to 0.2072 m/s, compared with 0.4396 m/s for the control. The delayed final save still missed all three forward allowances. Its drift was 0.3742 m at +0.50 m/s and 0.6854 m at +0.75 m/s, against allowances of 0.3399 and 0.4818 m. Every scored save missed the overall gate.
+
+**Limits.** The result favors the delayed schedule within this short matched test. The two first saves already differed slightly in RMSE, even before expansion, and the delayed arm's drift varied across saves. This is one parent, one seed and three nominal forward commands. M4 remains open.

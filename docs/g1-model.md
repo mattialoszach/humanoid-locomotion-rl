@@ -8,6 +8,8 @@ Compiled on macOS ARM64 with native MuJoCo 3.5.0; the resolved task was also con
 
 The [M4 CPU checkpoint sweep](official-baseline.md#cpu-sweep-across-the-command-range-expansion) uses the same resolved flat scene, actuator settings and free-pelvis reset for every actor. The saved counter locates each checkpoint relative to the training command-range expansion. Each scoring trial fixes forward speed and sets lateral and yaw commands to zero. The upstream CPU check steps the original Torch actor at three checkpoints and reads pelvis-link forward velocity at 50 Hz. Native `policy-eval` supplies the 5 ms tilt and drift checks for acceptance.
 
+The [paired timing test](official-baseline.md#paired-test-of-expansion-timing) used the same native scoring scene. The two 512-world training configs differed in the shared counter threshold for widening the sampled forward and lateral bounds. Both started in the first-stage ranges at the startup reset.
+
 | Quantity | Local `scene_g1.xml` | Raw training `g1.xml` | Resolved `Unitree-G1-Flat` |
 | --- | --- | --- | --- |
 | `nq`, `nv` | 36, 35 | 36, 35 | 36, 35 |
