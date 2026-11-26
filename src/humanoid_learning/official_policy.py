@@ -74,12 +74,16 @@ def probe_observations() -> dict[str, NDArray[np.float32]]:
 
 
 def load_official_actor(path: Path) -> InferenceSession:
+    return load_actor(path, expected_sha256=POLICY_SHA256)
+
+
+def load_actor(path: Path, *, expected_sha256: str) -> InferenceSession:
     try:
         model = path.read_bytes()
     except FileNotFoundError as error:
         raise ValueError(f"Missing policy at {path}; see the README policy setup.") from error
-    if sha256(model).hexdigest() != POLICY_SHA256:
-        raise ValueError("Policy SHA-256 does not match the pinned Unitree actor.")
+    if sha256(model).hexdigest() != expected_sha256:
+        raise ValueError(f"Policy SHA-256 mismatch for {path}.")
     try:
         import onnxruntime as ort
     except ModuleNotFoundError as error:

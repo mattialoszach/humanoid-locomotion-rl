@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from hashlib import file_digest
-from math import acos, cos, degrees, sin, tau
+from math import acos, cos, degrees, isclose, sin, tau
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -27,6 +27,10 @@ REFERENCE_SECONDS = 2
 MAX_WALK_SECONDS = 20
 POLICY_STEPS = round(REFERENCE_SECONDS / POLICY_DT)
 TILT_LIMIT_DEG = 70.0
+NUMERICAL_WARNINGS = (
+    mujoco.mjtWarning.mjWARN_BADQPOS, mujoco.mjtWarning.mjWARN_BADQVEL,
+    mujoco.mjtWarning.mjWARN_BADQACC, mujoco.mjtWarning.mjWARN_BADCTRL,
+)
 
 
 def finite_vector(value: object, size: int) -> NDArray[np.float64]:
@@ -73,6 +77,8 @@ class NativePolicyRun:
             or self.model.opt.timestep != PHYSICS_DT
             or self.model.jnt_type[0] != mujoco.mjtJoint.mjJNT_FREE
             or self.model.jnt_bodyid[0] != self.pelvis_id
+            or self.model.jnt_qposadr[0] != 0
+            or self.model.jnt_dofadr[0] != 0
             or self.model.sensor_type[gyro] != mujoco.mjtSensor.mjSENS_GYRO
             or self.model.sensor_dim[gyro] != 3
             or not np.array_equal(self.model.opt.gravity, (0.0, 0.0, -9.81))
@@ -112,12 +118,15 @@ class NativePolicyRun:
         self.actor = actor
         self.reset()
 
-    def reset(self, *, seconds: int = REFERENCE_SECONDS) -> None:
+    def reset(self, *, seconds: int = REFERENCE_SECONDS, forward_mps: float = COMMAND[0]) -> None:
         if not REFERENCE_SECONDS <= seconds <= MAX_WALK_SECONDS:
             raise ValueError(f"Walk duration must be between {REFERENCE_SECONDS} and {MAX_WALK_SECONDS} seconds.")
+        if not 0.1 <= forward_mps <= 1.0:
+            raise ValueError("Forward walk command must be between 0.1 and 1.0 m/s.")
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:] = self.initial_qpos
         self.data.qvel[:] = self.initial_qvel
+        self.command = (forward_mps, 0.0, 0.0)
         self.substep = 0
         self.substep_limit = round(seconds / PHYSICS_DT)
         self.stop_reason: Literal["duration_reached", "tilt_limit"] | None = None
@@ -133,7 +142,7 @@ class NativePolicyRun:
         phase = tau * ((policy_step * POLICY_DT) % PHASE_PERIOD) / PHASE_PERIOD
         return np.concatenate((
             self.data.sensor("robot/imu_ang_vel").data, rotation.T @ self.gravity_direction,
-            COMMAND, (sin(phase), cos(phase)), self.data.qpos[self.qpos_ids].astype(np.float32) - self.home,
+            self.command, (sin(phase), cos(phase)), self.data.qpos[self.qpos_ids].astype(np.float32) - self.home,
             self.data.qvel[self.qvel_ids], previous_action,
         ), dtype=np.float32).reshape(1, 98)
 
@@ -151,6 +160,10 @@ class NativePolicyRun:
         self.data.ctrl[self.control_ids] = self.target
         mujoco.mj_step(self.model, self.data)
         self.substep += 1
+        if not isclose(self.data.time, self.substep * PHYSICS_DT, rel_tol=0, abs_tol=1e-9):
+            raise ValueError("Unexpected simulation clock advance or reset in the native policy rollout.")
+        if any(self.data.warning[warning].number for warning in NUMERICAL_WARNINGS):
+            raise ValueError("MuJoCo reported a numerical warning in the native policy rollout.")
         if not np.isfinite(self.data.qpos).all() or not np.isfinite(self.data.qvel).all():
             raise ValueError("Non-finite state in the native policy rollout.")
         up_cosine = float(1 - 2 * np.sum(self.data.qpos[4:6] ** 2))

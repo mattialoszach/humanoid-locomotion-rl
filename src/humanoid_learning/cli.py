@@ -34,7 +34,7 @@ def _positive_int(text: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run preview diagnostics or validate and view the official policy."""
+    """Run preview diagnostics or validate, view, and compare policies."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     inspect = commands.add_parser("inspect", help="print compiled G1 model properties as JSON")
@@ -73,16 +73,30 @@ def main(argv: list[str] | None = None) -> int:
         "--seconds", type=int, choices=range(REFERENCE_SECONDS, MAX_WALK_SECONDS + 1), default=REFERENCE_SECONDS,
         metavar="SECONDS", help="walk for 2–20 simulated seconds; beyond 2 seconds is exploratory (default: 2)",
     )
+    evaluation = commands.add_parser("policy-eval", help="measure or compare matched nominal forward walks")
+    evaluation.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned Unitree actor")
+    evaluation.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="nominal flat-task reference bundle")
+    evaluation.add_argument("--candidate", type=Path, help="export of the unchanged upstream flat task")
+    evaluation.add_argument("--candidate-sha256", help="candidate ONNX checksum from the training bundle")
     for command in (inspect, simulate, baseline):
         command.add_argument(
             "--assets", type=Path, default=DEFAULT_ASSET_DIR, help="directory containing scene_g1.xml and meshes"
         )
     args = parser.parse_args(argv)
+    if args.command == "policy-eval" and (args.candidate is None) != (args.candidate_sha256 is None):
+        evaluation.error("--candidate and --candidate-sha256 must be supplied together")
 
     try:
         if args.command == "policy-check":
             print(json.dumps(check_official_policy(args.policy), indent=2, allow_nan=False))
             return 0
+        if args.command == "policy-eval":
+            from .policy_eval import evaluate_policies
+
+            candidate = (args.candidate, args.candidate_sha256) if args.candidate is not None else None
+            report, passed = evaluate_policies(args.bundle, args.policy, candidate)
+            print(json.dumps(report, indent=2, allow_nan=False))
+            return 0 if passed else 1
         if args.command == "policy-run":
             run = NativePolicyRun(args.bundle, load_official_actor(args.policy))
             report = check_native_parity(run, args.bundle)

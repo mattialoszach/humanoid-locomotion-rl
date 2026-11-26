@@ -53,4 +53,24 @@ Local bundle: `artifacts/g1-reference/nominal-v1/`. SHA-256: `scene.mjb` = `05f6
 
 On macOS ARM64, 10 and 20 seconds both finished at the requested duration. World-frame pelvis displacement was +4.92 m forward and +0.24 m lateral at 10 s, and +9.91 m forward and +1.36 m lateral at 20 s; peak tilt was 3.17° in both runs. The lateral drift is visible despite a zero lateral command. This is one fixed-command native walk, not evidence of longer-horizon parity, perturbation recovery, or accurate tracking across commands.
 
-**Next gate.** M4's remaining gate is a budget-approved reproduction of the baseline training run. GPU execution or paid provisioning still requires explicit approval.
+## M4 forward comparison
+
+**Hypothesis.** A fresh run of the unchanged upstream task can reproduce the supplied actor's nominal forward walking within fixed tolerances. Change only the actor between matched trials; do not tune the evaluation scene or drop failed cases.
+
+**Protocol (`policy-eval`, schema 1).** First verify the pinned official actor and run its two-second parity gate. Then run one deterministic 10-second trial at each forward command: +0.25, +0.50 and +0.75 m/s, with zero lateral and yaw commands. Every trial uses the same free-pelvis reset, zero previous action, phase clock starting at zero, and nominal flat scene from the CPU reference bundle. No randomization, observation noise, command changes, or pushes. No automatic trial reset; stop at 70° from upright checked every 5 ms. A numerical error or unexpected simulation reset invalidates the evaluation rather than counting as a completed walk.
+
+- **Forward error:** At each 50 Hz boundary with `2 s < t ≤ 10 s`, project the pelvis-origin linear velocity onto the current pelvis +X axis and compute RMSE against the forward command (400 samples on completion). Report partial sample counts and RMSE, or `null` if a trial falls before its first sample.
+- **Sideways drift:** Report signed final world-Y pelvis displacement and peak absolute world-Y displacement from reset, sampled every 5 ms over the entire trial. The peak catches excursions even when the final displacement is small.
+- **Pass:** Both actors must finish all three trials without a fall. At each speed, require candidate RMSE no more than official +0.05 m/s and peak drift no more than official +0.10 m. These one-sided engineering margins allow improvement. Compare against the official actor rerun on the same machine and bundle, not rounded table entries. The CLI emits JSON and exits 1 on a failed comparison.
+
+**Evidence (November 26, 2026; macOS ARM64).** The pinned official actor had **0/3 falls** with 400 speed samples per trial. Results use MuJoCo 3.5.0 and CPU ONNX Runtime 1.32.0:
+
+| Command (m/s) | Forward RMSE (m/s) | Final lateral displacement (m) | Peak lateral drift (m) |
+| ---: | ---: | ---: | ---: |
+| +0.25 | 0.0313 | +0.531 | 0.531 |
+| +0.50 | 0.0337 | +0.238 | 0.240 |
+| +0.75 | 0.0292 | +0.382 | 0.382 |
+
+The official report is `artifacts/g1-reference/m4-official-forward-v1.json` (SHA-256 `e671fb4980da9c53ded5be57f50d1c7292355fff8afeaebb16da35d26d580790`); it records the reference manifest and actor checksums. An identical-actor control repeated all scores. The already-transferred four-update 512-world profiling export also loaded and ran, but fell in all three trials at about 1.38 s, before the scoring window. That negative control is `artifacts/g1-reference/m4-profile-smoke-v1.json` (SHA-256 `3ec05b80403d205cf1386beef8544b10336504c217d6ee50017e11f3dc2ff6fb`), not a reproduction run.
+
+**Limits and next gate.** This compares nominal native forward behavior, not exact trajectories or parity with upstream beyond the first two seconds at +0.5 m/s. It does not measure a fall probability, robustness across seeds, standing, or push recovery. The rounded ONNX metadata is only a compatibility check; full-precision actuator settings come from the verified reference scene. Use only an export from the [approved, pinned training recipe](runpod.md#m4-training-proposal), with training provenance and a matching checkpoint. M4 is not complete until that candidate is evaluated and passes; M5 remains out of scope.

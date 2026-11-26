@@ -26,6 +26,8 @@ This is evidence **against using the preview as the local inference model**, not
 
 The [nominal upstream reference](official-baseline.md#upstream-flat-task-reference) exports a separate compiled scene, observed joint/actuator addresses, a free-pelvis reset at 0.8 m, and the trace. The pinned actor runs at 50 Hz on upstream CPU Warp and [in native MuJoCo](official-baseline.md#native-mujoco-playback). Native `policy-run` verifies matched-state observations and actions and the two-second closed-loop trajectory before optional live playback, which can continue in the same scene for up to 20 seconds without an upstream comparison. The actor never runs against the raw preview.
 
+`policy-eval` uses that same resolved scene, resetting at the saved pose and heading for each trial. It rotates the free pelvis's current world-frame linear velocity into pelvis axes for forward-speed error, but measures lateral drift along world Y from reset so steering off the original path still counts. It checks the 70° pelvis tilt limit every physics step and never restarts a fallen trial. The metrics are telemetry only, not actor observations or new task rewards.
+
 ## Coordinates, joints and force
 
 - **Kinematic tree:** Pelvis → two six-hinge legs, and through yaw/roll/pitch waist → torso → two seven-hinge arms. The free pelvis adds six velocity DoFs but seven position coordinates: world translation in meters and a unit `(w,x,y,z)` quaternion. Joint angles (rad) start at `qpos[7]` and scalar speeds (rad/s) at `qvel[6]`; offsets are looked up from the model. `inspect` reports axes, joint limits, named motor slots and body poses in their local frames. Position limits in MuJoCo are constraints, not a hard clamp on every reported sample.

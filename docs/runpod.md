@@ -1,4 +1,4 @@
-# RunPod preflight (Milestone 3)
+# RunPod preflight and training
 
 Keep Linux training independent from the root `uv.lock`. The [Linux runtime lock](../remote/requirements-cu128.lock) resolves the [declared inputs](../remote/requirements-cu128.in) for Linux x86_64 / Python 3.11. Use a driver that supports both CUDA builds and the selected GPU; do not assume Unitree's older generic 550 recommendation covers all JIT paths.
 
@@ -87,6 +87,28 @@ Run `g1-512-0btpmskj` passed on the RTX PRO 4500 Blackwell, driver `595.112.07`,
 The launcher elapsed time was 132 s including startup, cold kernel compilation, and saves, excluding dependency installation. The observed windows varied (environment-only 5,653–20,825 transitions/s; PPO collection plus update 10,794–16,536), so the medians are a short-run reference, not a steady-state guarantee. The 658 device-wide samples peaked at 600 MiB of 32,623 MiB (~98% sampled headroom) and 59% utilization; median utilization was 0% because the sample set includes startup and compilation. The result clears the screening gate for a separately approved 1,024-world run; it is not a capacity extrapolation or learning result.
 
 The archive and per-file checksums were verified after transfer. The results archive is on `/workspace/humanoid-locomotion-rl/profiles/` and the local copy is `artifacts/runpod-profile/g1-512-0btpmskj.tar.gz` (SHA-256 `1438947ce4291995462ecb0357c4365f92095322815180c24ba1a7369e7fe93a`).
+
+## M4 training proposal
+
+**Approval required. No new Pod or GPU job has started.** Run one fresh seed-42 `Unitree-G1-Flat` job on one RTX PRO 4500 Blackwell with 512 worlds, the pinned image and Linux lock, and the same trainer as the profile. Keep the upstream environment, rewards, randomization, curriculum, PPO settings, 24-step rollouts and 100-update save interval. Cap this first attempt at **3,000 updates** (36,864,000 transitions) rather than the upstream 10,001. It does not reach the 5,000-update command-range expansion; a match is a hypothesis, not a promise.
+
+**Time and spend gates.** At the observed short-window PPO rates, collection plus update alone would take roughly 37–57 min, excluding setup, compilation, logging and export. Request up to **75 minutes of Pod lifetime and $1.25 USD total** for this one attempt. As checked November 26, 2026, the [Secure Cloud GPU list rate](https://www.runpod.io/gpu-models/rtx-pro-4500) is $0.72/h. Allow at most 60 GB combined container and Pod disk, no new network volume, and confirm the [combined deployment rate](https://docs.runpod.io/pods/pricing) is at most $0.80/h before creating anything (approximately $0.91 at list rates for the full window, before tax). Do not deploy if the quoted total with any applicable fees exceeds the budget, the tested GPU is unavailable, or timed teardown cannot be arranged. No substitutions, retries or extensions without approval.
+
+**After approval only:**
+
+1. Set the teardown deadline before deployment. Use an external, timed control-plane deletion of this specific Pod by T+75 min (independent of training or SSH) and verify it is gone; terminate earlier after successful transfer or failure. Use the Pod's own disk for scratch and copy results off-Pod. Stopping the trainer or the Pod is not equivalent to terminating billing for its disk. Reserve the last 10 minutes for collection and teardown.
+2. Use the preflight's locked venv setup, CUDA probe and a clean pinned Unitree checkout. Check for the same GPU and clear inherited renderer overrides as in the passing profile. Run the unchanged trainer below, with a unique run name. Set `train_limit_s` to the smaller of 3,585 s and the seconds remaining until T+65 min minus 15 s, and skip the launch if it is not positive. Keep the console log and reject numerical failures, OOM, or reported overflow.
+
+   ```sh
+   unset MUJOCO_GL PYOPENGL_PLATFORM
+   export CUDA_VISIBLE_DEVICES=0 WANDB_MODE=disabled PYTHONDONTWRITEBYTECODE=1
+   timeout --kill-after=15s "${train_limit_s}s" "$py" -u scripts/train.py Unitree-G1-Flat \
+     --gpu-ids '[0]' --env.scene.num-envs=512 --agent.logger=tensorboard --agent.seed=42 \
+     --agent.max-iterations=3000 --video=False --agent.run-name="$run_name"
+   ```
+
+3. On clean completion, preserve `model_2999.pt` and the final `policy.onnx` together; the runner numbers updates from zero and overwrites the same ONNX name on saves. Diff resolved configs against the reference's `training-env.yaml` and `training-agent.yaml`, allowing only the explicit launch overrides and paths, and verify finite training scalars. Bundle those configs, console and TensorBoard logs, runtime/commit provenance, checkpoint and ONNX with the upstream license and per-file checksums. Verify the transfer before teardown when possible, but do not overrun the deadline to recover artifacts. On timeout or failure, keep available diagnostics; never pair a partial checkpoint with whichever ONNX is present or claim a reproduction from an incomplete run.
+4. After teardown, use `uv run --locked --extra policy humanoid policy-eval --candidate PATH --candidate-sha256 SHA256` locally with the copied ONNX and its recorded checksum. Save the raw comparison report under `artifacts/`. The ONNX keeps its learned observation normalization; native actuation uses the same full-precision nominal scene for both actors. Record pass or fail against the [frozen margins](official-baseline.md#m4-forward-comparison). Stop at that result; no M5 experiments in this run.
 
 ## Artifacts and observability
 

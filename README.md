@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-**Status:** The bundled Unitree actor runs live in the native MuJoCo viewer, with two seconds verified against upstream and up to 20 seconds available for inspection. The RunPod preflight and 512-world profile passed; baseline training still needs approval. The raw preview is separate from the policy scene.
+**Status:** The bundled Unitree actor runs live in native MuJoCo, with two seconds verified against upstream. It completed all three [M4 comparison walks](docs/official-baseline.md#m4-forward-comparison). The capped 512-world reproduction run awaits [budget approval](docs/runpod.md#m4-training-proposal). The raw preview is separate from the policy scene.
 
 ## Local quickstart
 
@@ -51,6 +51,16 @@ uv run --locked --extra policy mjpython -m humanoid_learning policy-run --viewer
 ```
 
 After the two-second parity check passes, the viewer opens paused. Press **Space** to start or pause, and **R** to reset. The policy runs live at a fixed +0.5 m/s command and pauses at the requested duration or at the 70° tilt limit. `--seconds` accepts 2–20 (default 2); anything beyond two seconds is an exploratory walk, not checked against upstream. Omit `--viewer` to report the check and, when requested, the longer walk headlessly. This uses the resolved flat task, not `simulate --viewer`'s raw preview.
+
+## Measure the M4 baseline
+
+With the same policy and reference bundle, run the headless CPU comparison suite:
+
+```sh
+uv run --locked --extra policy humanoid policy-eval
+```
+
+This reports falls, forward-speed RMSE and sideways drift for three 10-second walks. Add `--candidate PATH --candidate-sha256 SHA256` to test a verified ONNX export of the unchanged upstream task on the same walks. See the [protocol, margins and measured reference](docs/official-baseline.md#m4-forward-comparison).
 
 ## Project notes
 

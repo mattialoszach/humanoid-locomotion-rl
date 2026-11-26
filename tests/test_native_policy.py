@@ -11,7 +11,7 @@ from unittest.mock import patch
 import numpy as np
 
 from humanoid_learning.cli import main
-from humanoid_learning.native_policy import DEFAULT_BUNDLE, NativePolicyRun, verified_manifest
+from humanoid_learning.native_policy import DEFAULT_BUNDLE, NUMERICAL_WARNINGS, PHYSICS_DT, NativePolicyRun, verified_manifest
 from humanoid_learning.official_policy import DEFAULT_POLICY, load_official_actor
 
 HAS_REFERENCE = (DEFAULT_BUNDLE / "manifest.json").is_file() and DEFAULT_POLICY.is_file()
@@ -90,6 +90,19 @@ class NativePolicyTests(unittest.TestCase):
         self.assertEqual(run.data.time, stopped_at)
         run.reset(seconds=10)
         self.assertFalse(run.finished())
+
+    def test_numerical_warning_at_first_step_is_not_silent(self) -> None:
+        run = NativePolicyRun(DEFAULT_BUNDLE, load_official_actor(DEFAULT_POLICY))
+
+        def warned_step(*_args: object) -> None:
+            run.data.time = PHYSICS_DT
+            run.data.warning[NUMERICAL_WARNINGS[0]].number = 1
+
+        with (
+            patch("humanoid_learning.native_policy.mujoco.mj_step", side_effect=warned_step),
+            self.assertRaisesRegex(ValueError, "numerical warning"),
+        ):
+            run.step()
 
     def test_viewer_stays_closed_if_parity_fails(self) -> None:
         with (
