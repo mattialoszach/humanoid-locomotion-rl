@@ -16,12 +16,14 @@ from profile_g1 import SEED, STEPS, TASK, UNITREE_REV, clean_checkout
 if TYPE_CHECKING:
     from scripts.train import TrainConfig
 
-Arm = Literal["control", "delayed", "delayed-extension"]
+Arm = Literal["control", "delayed", "delayed-extension", "forward-focus"]
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
 PARENT_ITERATION = 4900
 PARENT_COUNTER = 117_648
 PARENT_SHA256 = "71049fcc7aaab1c3aaa33c257c892e1514b992e29fe982a5d23068bf5d04e16e"
 UPDATES = 300
+FORWARD_UPDATES = 1_200
+FORWARD_RANGE_MPS = (0.20, 0.80)
 WORLDS = 512
 EXPANSION_COUNTER = 120_000
 FINAL_COUNTER = PARENT_COUNTER + UPDATES * STEPS
@@ -42,10 +44,20 @@ DELAYED_PARENT = ParentCheckpoint(
     counter=FINAL_COUNTER,
     sha256="b05042dfe38f22939b01e21be98fb8ea81270a5e60bbfaff1fe6cb762f1e4624",
 )
+FORWARD_PARENT = ParentCheckpoint(
+    run="2026-11-26_17-30-42_g1-curriculum-u2v56qi7vqtj6n-hold-5502",
+    iteration=5200,
+    counter=124_896,
+    sha256="ef235bb42bf46c8fffbeeb64558eabe6452713ac096d984436bdbdcd2e3ce222",
+)
 
 
 def checkpoint_for(arm: Arm) -> ParentCheckpoint:
-    return DELAYED_PARENT if arm == "delayed-extension" else PAIRED_PARENT
+    if arm == "forward-focus":
+        return FORWARD_PARENT
+    if arm == "delayed-extension":
+        return DELAYED_PARENT
+    return PAIRED_PARENT
 
 
 def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
@@ -57,16 +69,25 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
     ] or cfg.agent.num_steps_per_env != STEPS or cfg.agent.save_interval != 100:
         raise ValueError("Unexpected upstream G1 curriculum or rollout settings.")
 
-    ranges = cfg.env.commands["twist"].ranges
-    # The startup reset runs at counter zero, before the strict stage-one test.
-    ranges.lin_vel_x = stages[0]["lin_vel_x"]
-    ranges.lin_vel_y = stages[0]["lin_vel_y"]
-    if arm != "control":
-        stages[1]["step"] = parent.counter + UPDATES * STEPS
+    twist = cfg.env.commands["twist"]
+    ranges = twist.ranges
+    if arm == "forward-focus":
+        del cfg.env.curriculum["command_vel"]
+        twist.heading_command = False
+        ranges.heading = None
+        ranges.lin_vel_x = FORWARD_RANGE_MPS
+        ranges.lin_vel_y = (0.0, 0.0)
+        ranges.ang_vel_z = (0.0, 0.0)
+    else:
+        # The startup reset runs at counter zero, before the strict stage-one test.
+        ranges.lin_vel_x = stages[0]["lin_vel_x"]
+        ranges.lin_vel_y = stages[0]["lin_vel_y"]
+        if arm != "control":
+            stages[1]["step"] = parent.counter + UPDATES * STEPS
 
     cfg.env.scene.num_envs = WORLDS
     cfg.env.seed = cfg.agent.seed = SEED
-    cfg.agent.max_iterations = UPDATES
+    cfg.agent.max_iterations = FORWARD_UPDATES if arm == "forward-focus" else UPDATES
     cfg.agent.logger = "tensorboard"
     cfg.agent.run_name = run_name
     cfg.agent.resume = True
@@ -76,7 +97,7 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arm", choices=("control", "delayed", "delayed-extension"))
+    parser.add_argument("arm", choices=("control", "delayed", "delayed-extension", "forward-focus"))
     parser.add_argument("run_name")
     parser.add_argument("--resolve-only", type=Path, metavar="CONFIG_DIR")
     args = parser.parse_args()

@@ -187,6 +187,12 @@ The remote bundle is under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v5
 
 Matched 10-second replays compare the parent, extension and Unitree reference. The local clips include the [5,304-update +0.25 m/s pass](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/extension-5502/previews/m4-extension-5304-25.mp4) and the final save at [+0.50 m/s](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/extension-5502/previews/m4-extension-5502-50.mp4) and [+0.75 m/s](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/extension-5502/previews/m4-extension-5502-75.mp4). The same directory contains GIFs and metadata with the actor and clip checksums.
 
+### M4 forward-focused run
+
+**Hypothesis.** Training primarily on straight-ahead commands can improve speed tracking while limiting heading drift. Resume the checksummed 5,204-update `model_5200.pt`, which met all three drift limits. The `forward-focus` launcher mode samples forward speed uniformly from +0.20 to +0.80 m/s, holds lateral and yaw-rate commands at zero, and disables the heading target and range expansion. The upstream 5% standing allocation and 3–8 s resampling interval still apply. The resolved comparison holds the physics, randomization, rewards, model and PPO settings fixed at the existing 512-world configuration.
+
+The approved cap is one run of 1,200 additional PPO updates (6,404 cumulative). Transfer each periodic checkpoint with its checksum and score it with the frozen [three-speed CPU gate](official-baseline.md#m4-forward-comparison). Preserve the exact passing checkpoint, its verified export and report before requesting an early stop. Collect the final paired export if the run reaches the cap. A pass would establish nominal forward reproduction for this focused curriculum. Training under the original mixed-command distribution remains a separate question.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.
