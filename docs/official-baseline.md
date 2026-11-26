@@ -194,3 +194,26 @@ The control led on forward RMSE at the first save past the threshold. The delaye
 The 5,204-update save met all three drift limits. The 5,304-update save passed the +0.25 m/s trial. The final save tracked forward speed better than the parent at all three commands and exceeded every drift limit. **M4 remains open.**
 
 The +0.75 m/s replay of the final save ended at −43.8° pelvis yaw and −2.054 m world-Y displacement. Integrating the pelvis-frame velocity components after projecting them onto world Y over the 10 s trial attributes −1.931 m of that displacement to forward motion along the turned pelvis axis. This measures how the drift accumulated for one seed in a nominal scene. It leaves the training cause unresolved.
+
+### Forward-focused training result
+
+The approved [forward-focused run](runpod.md#m4-forward-focused-run) resumed the 5,204-update policy and sampled +0.20 to +0.80 m/s forward with zero lateral and yaw-rate commands. Each saved actor was exported from its checksummed checkpoint and evaluated on the same native M4 scene. All 39 candidate walks finished without falls. The largest difference in the Torch/ONNX probe actions was `4.06e-6`. The archive's final trainer export reproduced its local export's scores.
+
+| PPO updates | Shared counter | Forward RMSE at +0.25 / +0.50 / +0.75 (m/s) | Peak drift at +0.25 / +0.50 / +0.75 (m) | Trials passed |
+| ---: | ---: | --- | --- | ---: |
+| 5,205 | 124,920 | 0.0790 / 0.0821 / 0.1377 | 1.5247 / 2.3120 / 3.8513 | 0/3 |
+| 5,305 | 127,320 | 0.0258 / 0.0963 / 0.1783 | 0.6098 / 1.2967 / 1.6560 | 1/3 |
+| 5,405 | 129,720 | 0.0267 / 0.0941 / 0.1837 | 0.4781 / 0.1551 / 0.5920 | 1/3 |
+| 5,505 | 132,120 | 0.0230 / 0.0934 / 0.1815 | 0.2647 / 0.3957 / 0.3398 | 1/3 |
+| 5,605 | 134,520 | 0.0367 / 0.0866 / 0.1426 | 0.7830 / 1.2003 / 0.7894 | 0/3 |
+| 5,705 | 136,920 | 0.0455 / 0.0847 / 0.1316 | 0.5811 / 0.2955 / 0.2571 | 1/3 |
+| 5,805 | 139,320 | 0.0401 / 0.0764 / 0.1072 | 0.5002 / 0.7734 / 0.6516 | 1/3 |
+| 5,905 | 141,720 | 0.0550 / 0.0967 / 0.1434 | 0.7927 / 1.2106 / 1.1936 | 0/3 |
+| 6,005 | 144,120 | 0.0478 / 0.0975 / 0.1506 | 0.5940 / 1.0086 / 1.3303 | 1/3 |
+| 6,105 | 146,520 | 0.0461 / 0.0492 / 0.0700 | 0.2008 / 0.6292 / 1.6169 | 1/3 |
+| 6,205 | 148,920 | 0.0217 / 0.0552 / 0.0909 | 0.2040 / 0.1962 / 0.2087 | 2/3 |
+| 6,305 | 151,320 | 0.0708 / 0.1042 / 0.1436 | 0.2325 / 0.2706 / 0.3860 | 1/3 |
+| 6,404 | 153,696 | 0.0400 / 0.0874 / 0.1348 | 0.2236 / 0.2159 / 0.4010 | 1/3 |
+| M4 allowance | | 0.0813 / 0.0837 / 0.0792 | 0.6307 / 0.3399 / 0.4818 | 3/3 required |
+
+The best save was at 6,205 updates. It met all three drift limits and missed only the +0.75 m/s forward RMSE allowance by 0.0116 m/s. The identical CPU rerun reproduced all scores. Mean forward speed in that trial was 0.6644 m/s after warmup, with 0.2087 m peak sideways drift. The 6,105-update save had met all three forward error limits, with drift misses at the two faster speeds. **M4 remains open.** The speed and drift results apply to this seed and these nominal commands.

@@ -12,6 +12,8 @@ The [paired timing test](official-baseline.md#paired-test-of-expansion-timing) u
 
 The [delayed extension](official-baseline.md#delayed-curriculum-extension) also replayed the nominal walks and projected each component of the pelvis-frame velocity onto world Y. That decomposition measures how moving forward with a turned pelvis contributes to world-frame drift.
 
+The [forward-focused training run](official-baseline.md#forward-focused-training-result) sampled straight-ahead commands in the training environment. Native scoring used the resolved nominal scene and measured forward velocity along the pelvis axis that defines the forward command.
+
 | Quantity | Local `scene_g1.xml` | Raw training `g1.xml` | Resolved `Unitree-G1-Flat` |
 | --- | --- | --- | --- |
 | `nq`, `nv` | 36, 35 | 36, 35 | 36, 35 |
