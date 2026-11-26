@@ -120,3 +120,41 @@ At +0.50 m/s, the checkpoint moved −0.002 m in world X; Unitree moved +4.919 m
 The report with per-term returns, runtime versions and input hashes is `artifacts/g1-training/g1-512-seed42-CdRNg3/upstream-checkpoint-v1.json` (SHA-256 `b9dd64220ff4d3247ecfcc53717ca0a2e6ced1c06e938c7bbefc2171a7952813`).
 
 **Limits.** This identifies a learned behavior on the frozen nominal task rather than a native-only or export-only failure. It does not identify why PPO settled there. Nominal undiscounted returns are not the randomized training objective, and neither the paired action check nor these trials test CUDA dynamics. See the [training evidence and next decision](runpod.md#m4-continuation-proposal).
+
+### CPU sweep across the command-range expansion
+
+**Hypothesis.** The wider training commands may coincide with weaker tracking on the fixed M4 forward trials. Nearby saves test where tracking dropped and whether it recovered by the end of the run. Upstream Torch playback checks whether an export or native simulation difference explains that drop.
+
+**Protocol.** Verified and transferred the continuation checkpoints from the original RunPod run directory. Evaluated every 100-update save from 4,502 to 5,902 and the final 6,000-update save on macOS ARM64. The saved shared step counter divided by 24 gives the cumulative update count. The pinned task applies the wider ranges on the first reset after the counter exceeds 120,000. Forward bounds change from [−0.5, +1.0] to [−1.0, +2.0] m/s and lateral bounds from [−0.5, +0.5] to [−1.0, +1.0] m/s. The first save above the threshold, at 5,002 updates, is only 48 policy steps past it.
+
+Each verified ONNX ran through the [frozen native M4 protocol](#m4-forward-comparison), including Unitree's parity check and same-scene reference trials. Twelve additional ONNX graphs were exported locally from the CPU-loaded checkpoint actors with their learned observation normalization. Four existing export scores reproduced exactly. The largest difference between Torch and ONNX across the synthetic action probes for all 16 exports was `4.30e-6`.
+
+**Evidence (November 26, 2026).** All 48 candidate trials finished with 400 scoring samples and zero falls. Every checkpoint exceeded the forward RMSE allowance at all three speeds. Drift misses count the speeds where peak lateral drift exceeded Unitree's value plus 0.10 m.
+
+| PPO updates | Shared step counter | +0.25 m/s RMSE | +0.50 m/s RMSE | +0.75 m/s RMSE | Drift misses |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4,502 | 108,048 | 0.1803 | 0.3676 | 0.5637 | 2/3 |
+| 4,602 | 110,448 | 0.1500 | 0.3183 | 0.4999 | 3/3 |
+| 4,702 | 112,848 | 0.1375 | 0.3073 | 0.4937 | 3/3 |
+| 4,802 | 115,248 | 0.1094 | 0.2639 | 0.4389 | 3/3 |
+| 4,902 | 117,648 | 0.1323 | 0.2695 | 0.4366 | 0/3 |
+| 5,002 | 120,048 | 0.1477 | 0.2747 | 0.4153 | 0/3 |
+| 5,102 | 122,448 | 0.2387 | 0.4249 | 0.6224 | 0/3 |
+| 5,202 | 124,848 | 0.2309 | 0.4300 | 0.6316 | 2/3 |
+| 5,302 | 127,248 | 0.2302 | 0.4316 | 0.6330 | 2/3 |
+| 5,402 | 129,648 | 0.2017 | 0.3960 | 0.5988 | 3/3 |
+| 5,502 | 132,048 | 0.1786 | 0.3651 | 0.5622 | 1/3 |
+| 5,602 | 134,448 | 0.2268 | 0.4284 | 0.6354 | 0/3 |
+| 5,702 | 136,848 | 0.2276 | 0.4293 | 0.6380 | 0/3 |
+| 5,802 | 139,248 | 0.1534 | 0.3422 | 0.5416 | 0/3 |
+| 5,902 | 141,648 | 0.1342 | 0.3338 | 0.5487 | 0/3 |
+| 6,000 | 144,000 | 0.2032 | 0.3921 | 0.5886 | 1/3 |
+| M4 allowance | | 0.0813 | 0.0837 | 0.0792 | 0/3 |
+
+The 4,802-update save had the lowest RMSE at +0.25 and +0.50 m/s, with excessive lateral drift at all speeds. The 4,902- and 5,002-update saves met all drift allowances. From 5,002 to 5,102 updates, +0.50 m/s RMSE rose by 0.1502 m/s. Every save from 5,102 through 6,000 had higher RMSE at all three speeds than the 4,902-update save, including the partial recovery at 5,902.
+
+Upstream MJLab CPU playback of the 4,902-, 5,002- and 5,102-update Torch actors reproduced the native RMSEs within `0.00011 m/s`. The exports agreed with their Torch actors within `7.16e-7` in maximum absolute action error across 4,500 matched observations. At the +0.50 m/s command, upstream mean forward speed was 0.232, 0.227 and 0.076 m/s respectively.
+
+**Limits.** This is one seed and three nominal forward commands. The checkpoint counter locates the threshold, while actual wide-range exposure begins on resets and resamples. Tracking before and after the threshold can also vary with the training trajectory. The sweep leaves the effect of the wider command distribution on randomized training and performance on wider commands unresolved. See the [decision on further training](runpod.md#m4-training-decision-after-the-cpu-sweep).
+
+The local reports, source hashes and reproduction script are under `artifacts/g1-training/g1-512-seed42-resume-CdRNg3/command-range-v1/`. The `manifest.json` records the checkpoint counters, checkpoint and ONNX hashes, native report hashes and package versions. Its SHA-256 is `01b316636ab45114dc9120136a0dff758ff6217b729a2e3d2c699e0ae78acd3e`. Each `upstream-*.json` records the input hashes and matched-action results.

@@ -147,7 +147,7 @@ The unchanged [native comparison](official-baseline.md#m4-forward-comparison) co
 | 6,000 (final paired export) | 0.203 | 0.392 | 0.589 |
 | Allowed (Unitree + 0.05 m/s) | 0.081 | 0.084 | 0.079 |
 
-The final checkpoint improved +0.50 m/s RMSE by 0.107 m/s versus the original, meeting the criterion to consider more training but not the acceptance gate. The 5,002-update checkpoint was best among those sampled, so progress was not monotonic. The command range begins to widen on resets after the shared counter passes `120,000` (5,000 updates); the timing does not establish causation in this one seed. Compare nearby saved checkpoints before deciding whether to request another GPU run; do not assume that extending the final checkpoint will recover the earlier result.
+The final checkpoint improved +0.50 m/s RMSE by 0.107 m/s versus the original, which met the criterion to consider more training. The 5,002-update checkpoint led the initial sample. The [denser CPU sweep](official-baseline.md#cpu-sweep-across-the-command-range-expansion) now brackets the command-range expansion and informs the training decision below.
 
 The remote run is under `/workspace/humanoid-locomotion-rl/m4/g1-512-seed42-resume-CdRNg3`. Local `artifacts/g1-training/g1-512-seed42-resume-CdRNg3/` contains `final/`, `comparison.json`, intermediate `comparison-*.json` reports, and `previews/` with the 6 s videos and the preserved 5,002-update checkpoint. These visual checks are not the scoring runs.
 
@@ -158,6 +158,14 @@ The remote run is under `/workspace/humanoid-locomotion-rl/m4/g1-512-seed42-resu
 | `final/policy.onnx` | `93972849641e6c987d8480483a36a7c01d69346f9c18d1ed76d9576c9439034d` |
 | `previews/model_5000.pt` | `b67abd422ea7f34e973545221981b900686511173501c7a3ecff79c120c16328` |
 | `previews/model_5000.onnx` | `741e8e0fb7c9baaad2d5c547d186faf578cd282b53cc3156e866027d26e26aae` |
+
+### M4 training decision after the CPU sweep
+
+Hold the extension from 6,000 to 10,001 updates. The CPU sweep found that every save from 5,102 through 6,000 tracked all three M4 speeds worse than the 4,902-update checkpoint, which also met all three drift allowances. The final +0.50 m/s RMSE was 0.3921 m/s, up from 0.2695 m/s at 4,902 and well above the 0.0837 m/s allowance. M4 remains open.
+
+If a GPU follow-up is approved, test whether delaying the range expansion preserves the earlier tracking. Resume the checksummed `model_4900.pt` (4,902 updates, counter 117,648) for 300 updates in each arm. Use the original curriculum in one arm and hold the first-stage forward and lateral bounds in the other. Both arms should resume from the same checkpoint at 512 worlds with the same seed, rewards, optimizer settings and locked stack. Evaluate each periodic and final save against the same M4 gate and match the arms by saved step counter. One seed would still limit how far the result generalizes.
+
+The candidate parent is preserved at `command-range-v1/checkpoints/model_4900.pt` under the local continuation artifact directory. Its SHA-256 is `71049fcc7aaab1c3aaa33c257c892e1514b992e29fe982a5d23068bf5d04e16e`. The sweep transferred existing files and ran the comparisons on CPU. A new GPU run needs separate approval.
 
 ## Artifacts and observability
 
