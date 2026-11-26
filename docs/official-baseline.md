@@ -177,3 +177,20 @@ The local reports, source hashes and reproduction script are under `artifacts/g1
 The control led on forward RMSE at the first save past the threshold. The delayed arm led at both later saves and ended with lower RMSE than the parent at all three speeds. At +0.50 m/s it improved from the parent's 0.2695 m/s to 0.2072 m/s, compared with 0.4396 m/s for the control. The delayed final save still missed all three forward allowances. Its drift was 0.3742 m at +0.50 m/s and 0.6854 m at +0.75 m/s, against allowances of 0.3399 and 0.4818 m. Every scored save missed the overall gate.
 
 **Limits.** The result favors the delayed schedule within this short matched test. The two first saves already differed slightly in RMSE, even before expansion, and the delayed arm's drift varied across saves. This is one parent, one seed and three nominal forward commands. M4 remains open.
+
+### Delayed curriculum extension
+
+**Hypothesis.** Another 300 PPO updates in the first-stage command ranges improve nominal forward tracking and reduce sideways drift. The [extension](runpod.md#m4-delayed-extension) resumed the 5,202-update delayed checkpoint and held the narrow ranges through the final counter. The final ONNX came from the upstream trainer. Earlier saves were re-exported on CPU. The largest synthetic Torch/ONNX action difference was `3.82e-6`. All 12 candidate walks finished without a fall.
+
+| PPO updates | Shared counter | Forward RMSE at +0.25 / +0.50 / +0.75 (m/s) | Peak drift at +0.25 / +0.50 / +0.75 (m) | Trials passed |
+| ---: | ---: | --- | --- | ---: |
+| 5,202 (parent) | 124,848 | 0.1016 / 0.2072 / 0.3397 | 0.2588 / 0.3742 / 0.6854 | 0/3 |
+| 5,204 | 124,896 | 0.0836 / 0.1786 / 0.2934 | 0.3203 / 0.2722 / 0.2551 | 0/3 |
+| 5,304 | 127,296 | 0.0739 / 0.1616 / 0.2806 | 0.4532 / 0.5337 / 0.7236 | 1/3 |
+| 5,404 | 129,696 | 0.1186 / 0.1724 / 0.2678 | 0.1586 / 0.6531 / 1.1668 | 0/3 |
+| 5,502 | 132,048 | 0.0926 / 0.1485 / 0.2478 | 1.0055 / 1.6077 / 2.0544 | 0/3 |
+| M4 allowance | | 0.0813 / 0.0837 / 0.0792 | 0.6307 / 0.3399 / 0.4818 | 3/3 required |
+
+The 5,204-update save met all three drift limits. The 5,304-update save passed the +0.25 m/s trial. The final save tracked forward speed better than the parent at all three commands and exceeded every drift limit. **M4 remains open.**
+
+The +0.75 m/s replay of the final save ended at −43.8° pelvis yaw and −2.054 m world-Y displacement. Integrating the pelvis-frame velocity components after projecting them onto world Y over the 10 s trial attributes −1.931 m of that displacement to forward motion along the turned pelvis axis. This measures how the drift accumulated for one seed in a nominal scene. It leaves the training cause unresolved.

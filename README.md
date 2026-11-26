@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-**Status.** The bundled Unitree actor walks in native MuJoCo. M4 remains open. In the [paired curriculum experiment](docs/official-baseline.md#paired-test-of-expansion-timing), delaying the command-range expansion produced better forward tracking at all three speeds at 5,202 updates. Both runs missed the M4 gate. Policy playback uses the resolved flat task in a scene separate from the raw preview.
+**Status.** The bundled Unitree actor walks in native MuJoCo. M4 remains open. The [delayed curriculum extension](docs/official-baseline.md#delayed-curriculum-extension) improved forward speed tracking, and the final policy drifted farther sideways as it turned off the commanded path. Policy playback uses the resolved flat task in a scene separate from the raw preview.
 
 ## Local quickstart
 

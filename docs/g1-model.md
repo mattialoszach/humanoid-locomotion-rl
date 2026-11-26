@@ -10,6 +10,8 @@ The [M4 CPU checkpoint sweep](official-baseline.md#cpu-sweep-across-the-command-
 
 The [paired timing test](official-baseline.md#paired-test-of-expansion-timing) used the same native scoring scene. The two 512-world training configs differed in the shared counter threshold for widening the sampled forward and lateral bounds. Both started in the first-stage ranges at the startup reset.
 
+The [delayed extension](official-baseline.md#delayed-curriculum-extension) also replayed the nominal walks and projected each component of the pelvis-frame velocity onto world Y. That decomposition measures how moving forward with a turned pelvis contributes to world-frame drift.
+
 | Quantity | Local `scene_g1.xml` | Raw training `g1.xml` | Resolved `Unitree-G1-Flat` |
 | --- | --- | --- | --- |
 | `nq`, `nv` | 36, 35 | 36, 35 | 36, 35 |
