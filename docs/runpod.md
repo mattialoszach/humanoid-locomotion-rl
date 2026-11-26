@@ -167,6 +167,8 @@ If a GPU follow-up is approved, test whether delaying the range expansion preser
 
 The candidate parent is preserved at `command-range-v1/checkpoints/model_4900.pt` under the local continuation artifact directory. Its SHA-256 is `71049fcc7aaab1c3aaa33c257c892e1514b992e29fe982a5d23068bf5d04e16e`. The sweep transferred existing files and ran the comparisons on CPU. A new GPU run needs separate approval.
 
+The paired launcher [uses Unitree's upstream trainer](../remote/train_g1_curriculum.py) from the clean pinned checkout. Both arms start with the first-stage bounds because the upstream trainer resets the environment at counter zero before loading the checkpoint and the curriculum uses a strict `>` test. The control widens at the first reset after 120,000. The delayed arm uses 124,848, the counter at its final save, so its first-stage bounds cover the experiment. The arms differ in that threshold and their log names. In the isolated CPU preflight, the real task reset applied both schedules at the expected counters, and each arm took a finite zero-action step.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.
