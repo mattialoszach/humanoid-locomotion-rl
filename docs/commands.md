@@ -32,7 +32,7 @@ Entries show the start of the first two-second quiet window, in seconds after sw
 
 All 27 trials stayed upright and met the pre-stop tracking allowance. Both trained actors missed all three +0.25 m/s stops. When their final windows failed, peak planar speed was 0.101–0.123 m/s, above the 0.10 m/s limit; yaw was within its limit. At +0.75 m/s the accepted actor traveled up to 0.400 m from the switch point, compared with 0.251 m for Unitree. Both candidate reports reproduced byte-for-byte on macOS ARM64 with MuJoCo 3.5.0 and ONNX Runtime 1.32.0. Both actors' frozen M4 and M5 reports also matched their archived results byte-for-byte.
 
-**Decision.** Keep the accepted M5 checkpoint for fixed commands; neither trained export passes the transition gate. The pinned Unitree actor is a passing forward-stop reference and needs no additional training. A [targeted continuation](runpod.md#m6-stop-settling-follow-up) is staged and locally CPU-validated; Linux preflight and separate GPU approval come before training. These trials cover one reset and one nominal flat scene; restarts, reverse, lateral, turning and robustness remain untested by this protocol.
+**Decision at baseline.** Keep the accepted M5 checkpoint for fixed commands; neither trained export passes the transition gate. The pinned Unitree actor is a passing forward-stop reference. The [targeted continuation](runpod.md#m6-stop-settling-follow-up) tests whether to replace the M5 actor. These trials cover one reset and one nominal flat scene; restarts, reverse, lateral, turning and robustness remain untested by this protocol.
 
 [Accepted actor report](../artifacts/g1-training/m6-walk-to-stop-v1/evaluation.json), SHA-256 `41c3888f34cba5ff7a081703f69de24563b239d0b04461c1eeae15ec14fddf13` · [Alternate report](../artifacts/g1-training/m6-walk-to-stop-v1/alternate.json), SHA-256 `af1b4a19e2dc591b150af52032ba380bec59f704f2e9275b3fc633fe05ee9592`. The alternate is `cpu-eval/fast-forward-tracking/policy-6288.onnx` in the [M5 pilot](standing.md#fast-forward-pilot-and-m5-acceptance), SHA-256 `ad453501e95baf61d4b94eef1dbc4f05586956c053700403dbf40fc232e39156`.
 
@@ -41,4 +41,30 @@ All 27 trials stayed upright and met the pre-stop tracking allowance. Both train
 ```sh
 uv run --offline --locked --extra policy --with imageio-ffmpeg==0.8.1 --with pillow==12.3.0 \
   python artifacts/g1-training/m6-walk-to-stop-v1/replay.py
+```
+
+### Paired pilot result: November 28, 2026
+
+The [approved Pod run](runpod.md#m6-stop-settling-follow-up) completed 75 matched updates per arm. All 18 saved actors were scored against the unmodified M4, M5 and M6 gates. No candidate fell in any of the three suites. Both arms reached counter 152,712; the maximum Torch/ONNX action-probe difference across exports was `2.86e-6` against a `5e-5` tolerance. Independent CPU evaluations reproduced all three reports byte-for-byte for the intermediate and final replay saves in both arms.
+
+| Arm | M4 passes / saves | M5 passes / saves | Best M6 stop score | Final M6 stop score |
+| --- | ---: | ---: | ---: | ---: |
+| Unchanged reward | 0/9 | 7/9 | 3/9 | 1/9 |
+| Stronger zero-twist reward | 0/9 | 6/9 | 4/9 | 4/9 |
+
+The treatment passed all three +0.50 m/s stops at its final save, plus one at +0.25 m/s, but none at +0.75 m/s. It beat the final control on stops but did not exceed the accepted M5 actor's 4/9. Both arms already missed the +0.50 m/s lateral-drift allowance after the first update. Eight of nine saves in each arm missed the +0.75 m/s forward RMSE allowance; the final treatment scored 0.1095 m/s against a 0.0792 m/s limit. No save qualified for the extra-speed/shifted-push guard.
+
+**Decision.** Keep the existing M5 checkpoint for fixed commands. Use the pinned Unitree actor when a passing forward-to-zero policy is needed: it passed 9/9 stops and the [extra-speed/shifted-push guard](../artifacts/g1-training/m6-stop-settling-v1/official-guard.json), including 20/20 pushes. One matched seed and parent do not show that longer training would help. Before another GPU experiment, diagnose the first-update walking drift on CPU; do not extend this pair or relax the gates.
+
+[Score manifest](../artifacts/g1-training/m6-stop-settling-v1/cpu-eval/manifest.json), SHA-256 `eb98d8b9f6aaeeccd9355da0ab32e9f31c725b128102e5ffff6a6ca5de40c192` · [CPU scorer](../artifacts/g1-training/m6-stop-settling-v1/score_job.py) · [Intermediate replay](../artifacts/g1-training/m6-stop-settling-v1/walk-to-stop-6349.mp4) ([provenance](../artifacts/g1-training/m6-stop-settling-v1/walk-to-stop-6349.json)) · [Final replay](../artifacts/g1-training/m6-stop-settling-v1/walk-to-stop-6363.mp4) ([provenance](../artifacts/g1-training/m6-stop-settling-v1/walk-to-stop-6363.json)). Both 10 s clips compare Unitree, M5 and the matched control/treatment saves, walking at +0.25 m/s and switching to zero at 4.80 s. The treatment passes this one trial; the clips do not represent its suite score.
+
+```sh
+pilot=artifacts/g1-training/m6-stop-settling-v1
+PYTHONPATH="$PWD/remote" PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES='' \
+  uv run --offline --locked --extra policy --with-requirements remote/requirements-reference-macos.txt \
+  --with onnx==1.23.2 python "$pilot/score_job.py"
+for updates in 6349 6363; do
+  uv run --offline --locked --extra policy --with imageio-ffmpeg==0.8.1 --with pillow==12.3.0 \
+    python "$pilot/replay.py" --updates "$updates" --forward 0.25 --switch 4.8
+done
 ```
