@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from hashlib import file_digest
-from math import acos, cos, degrees, isclose, sin, tau
+from math import acos, cos, degrees, hypot, isclose, sin, tau
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -22,10 +22,12 @@ PHYSICS_DT = 0.005
 POLICY_DT = 0.02
 DECIMATION = 4
 PHASE_PERIOD = 0.6
+PHASE_STAND_COMMAND_NORM = 0.1
 COMMAND = (0.5, 0.0, 0.0)
 FORWARD_MPS_RANGE = (0.1, 1.0)
 REFERENCE_SECONDS = 2
 MAX_WALK_SECONDS = 20
+MAX_STAND_SECONDS = 60
 POLICY_STEPS = round(REFERENCE_SECONDS / POLICY_DT)
 TILT_LIMIT_DEG = 70.0
 NUMERICAL_WARNINGS = (
@@ -125,10 +127,18 @@ class NativePolicyRun:
         min_speed, max_speed = FORWARD_MPS_RANGE
         if not min_speed <= forward_mps <= max_speed:
             raise ValueError(f"Forward walk command must be between {min_speed} and {max_speed} m/s.")
+        self._reset(seconds, (forward_mps, 0.0, 0.0))
+
+    def reset_stand(self, *, seconds: int) -> None:
+        if not REFERENCE_SECONDS <= seconds <= MAX_STAND_SECONDS:
+            raise ValueError(f"Standing duration must be between {REFERENCE_SECONDS} and {MAX_STAND_SECONDS} seconds.")
+        self._reset(seconds, (0.0, 0.0, 0.0))
+
+    def _reset(self, seconds: int, command: tuple[float, float, float]) -> None:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:] = self.initial_qpos
         self.data.qvel[:] = self.initial_qvel
-        self.command = (forward_mps, 0.0, 0.0)
+        self.command = command
         self.substep = 0
         self.substep_limit = round(seconds / PHYSICS_DT)
         self.stop_reason: Literal["duration_reached", "tilt_limit"] | None = None
@@ -141,10 +151,14 @@ class NativePolicyRun:
     def observation(self, policy_step: int, previous_action: NDArray[np.float32]) -> NDArray[np.float32]:
         mujoco.mj_forward(self.model, self.data)
         rotation = self.data.xmat[self.pelvis_id].reshape(3, 3)
-        phase = tau * ((policy_step * POLICY_DT) % PHASE_PERIOD) / PHASE_PERIOD
+        if hypot(*self.command) < PHASE_STAND_COMMAND_NORM:
+            phase_features = (0.0, 0.0)
+        else:
+            phase = tau * ((policy_step * POLICY_DT) % PHASE_PERIOD) / PHASE_PERIOD
+            phase_features = (sin(phase), cos(phase))
         return np.concatenate((
             self.data.sensor("robot/imu_ang_vel").data, rotation.T @ self.gravity_direction,
-            self.command, (sin(phase), cos(phase)), self.data.qpos[self.qpos_ids].astype(np.float32) - self.home,
+            self.command, phase_features, self.data.qpos[self.qpos_ids].astype(np.float32) - self.home,
             self.data.qvel[self.qvel_ids], previous_action,
         ), dtype=np.float32).reshape(1, 98)
 

@@ -87,9 +87,11 @@ def main(argv: list[str] | None = None) -> int:
         help=f"fixed forward command between {min_speed} and {max_speed} m/s (default: {COMMAND[0]})",
     )
     evaluation = commands.add_parser("policy-eval", help="measure or compare matched nominal forward walks")
-    evaluation.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned Unitree actor")
-    evaluation.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="nominal flat-task reference bundle")
-    policy_commands = {"policy-run": playback, "policy-eval": evaluation}
+    standing = commands.add_parser("policy-stand-eval", help="score zero-command standing and push recovery")
+    for command in (evaluation, standing):
+        command.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned Unitree actor")
+        command.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="nominal flat-task reference bundle")
+    policy_commands = {"policy-run": playback, "policy-eval": evaluation, "policy-stand-eval": standing}
     for command in policy_commands.values():
         command.add_argument("--candidate", type=Path, help="compatible ONNX export for the resolved flat task")
         command.add_argument("--candidate-sha256", help="candidate ONNX checksum from the training bundle")
@@ -112,6 +114,13 @@ def main(argv: list[str] | None = None) -> int:
 
             candidate = (args.candidate, args.candidate_sha256) if args.candidate is not None else None
             report, passed = evaluate_policies(args.bundle, args.policy, candidate)
+            print(json.dumps(report, indent=2, allow_nan=False))
+            return 0 if passed else 1
+        if args.command == "policy-stand-eval":
+            from .standing_eval import evaluate_standing
+
+            candidate = (args.candidate, args.candidate_sha256) if args.candidate is not None else None
+            report, passed = evaluate_standing(args.bundle, args.policy, candidate)
             print(json.dumps(report, indent=2, allow_nan=False))
             return 0 if passed else 1
         if args.command == "policy-run":

@@ -9,7 +9,7 @@ import mujoco
 import numpy as np
 
 from .native_policy import DECIMATION, PHYSICS_DT, POLICY_DT, TILT_LIMIT_DEG, NativePolicyRun
-from .official_policy import POLICY_SHA256, UNITREE_REVISION, load_actor, load_official_actor
+from .official_policy import POLICY_SHA256, UNITREE_REVISION, load_compatible_actor, load_official_actor
 from .policy_parity import check_native_parity
 
 FORWARD_COMMANDS_MPS = (0.25, 0.5, 0.75)
@@ -102,13 +102,7 @@ def evaluate_policies(
         return report, not any(score["fell"] for score in official_scores)
 
     candidate_path, digest = candidate
-    actor = load_actor(candidate_path, expected_sha256=digest)
-    official_metadata = official_actor.get_modelmeta().custom_metadata_map
-    candidate_metadata = actor.get_modelmeta().custom_metadata_map
-    for key in ("default_joint_pos", "action_scale", "joint_stiffness", "joint_damping"):
-        if candidate_metadata.get(key) != official_metadata[key]:
-            raise ValueError(f"Candidate ONNX metadata disagrees with the nominal contract for {key}.")
-    run.actor = actor
+    run.actor = load_compatible_actor(candidate_path, digest, official_actor)
     candidate_scores = [measure_walk(run, speed) for speed in FORWARD_COMMANDS_MPS]
     comparisons = [
         {"command_forward_mps": official["command_forward_mps"], "failures": comparison_failures(official, trained)}

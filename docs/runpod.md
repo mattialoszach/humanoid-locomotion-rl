@@ -233,6 +233,10 @@ The 10-second replays compare each resumed save with the 6,205-update parent and
 
 The same archived ONNX supports live replay on macOS at the scored command. [Open the passing policy in MuJoCo](../README.md#watch-the-g1-walk-in-mujoco)
 
+## M5 activation gate
+
+Keep the Pod off for the [M5 standing screen](standing.md). Benchmark the checksummed M4 and bundled Unitree actors on native CPU before proposing another training run. Do not activate the Pod unless the CPU results justify GPU work, a single-change experiment with a stop rule and budget is ready, and the user has explicitly approved it.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.

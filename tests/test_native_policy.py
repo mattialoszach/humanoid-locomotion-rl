@@ -12,7 +12,8 @@ import numpy as np
 
 from humanoid_learning.cli import main
 from humanoid_learning.native_policy import DEFAULT_BUNDLE, NUMERICAL_WARNINGS, PHYSICS_DT, NativePolicyRun, verified_manifest
-from humanoid_learning.official_policy import DEFAULT_POLICY, load_official_actor
+from humanoid_learning.official_policy import DEFAULT_POLICY, OBSERVATION_SLICES, load_official_actor
+from humanoid_learning.standing_eval import StandingTrial, reset_pose
 
 HAS_REFERENCE = (DEFAULT_BUNDLE / "manifest.json").is_file() and DEFAULT_POLICY.is_file()
 
@@ -40,6 +41,29 @@ class BundleTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_REFERENCE and find_spec("onnxruntime"), "requires CPU actor and nominal reference bundle")
 class NativePolicyTests(unittest.TestCase):
+    def test_standing_reset_perturbs_only_pelvis_orientation_and_clears_history(self) -> None:
+        run = NativePolicyRun(DEFAULT_BUNDLE, load_official_actor(DEFAULT_POLICY))
+        run.step()
+        run.data.xfrc_applied[run.pelvis_id, 0] = 30
+        reset_pose(run, StandingTrial(20, "roll", 3.0))
+        self.assertEqual(run.data.time, 0.0)
+        self.assertEqual(run.command, (0.0, 0.0, 0.0))
+        np.testing.assert_array_equal(run.data.qpos[:3], run.initial_qpos[:3])
+        np.testing.assert_array_equal(run.data.qpos[7:], run.initial_qpos[7:])
+        np.testing.assert_array_equal(run.data.qvel, run.initial_qvel)
+        self.assertAlmostEqual(float(np.dot(run.data.qpos[3:7], run.initial_qpos[3:7])), cos(radians(1.5)))
+        self.assertFalse(np.any(run.data.xfrc_applied))
+        observation = run.observation(0, run.previous_action)[0]
+        for term in ("command", "phase", "actions"):
+            start, stop = OBSERVATION_SLICES[term]
+            np.testing.assert_array_equal(observation[start:stop], np.zeros(stop - start))
+        phase_start, phase_stop = OBSERVATION_SLICES["phase"]
+        np.testing.assert_array_equal(run.observation(8, run.previous_action)[0, phase_start:phase_stop], np.zeros(2))
+        run.step()
+        run.reset_stand(seconds=60)
+        np.testing.assert_array_equal(run.data.qpos, run.initial_qpos)
+        self.assertEqual(run.substep_limit, 12000)
+
     def test_cli_verifies_closed_loop_through_foot_contact(self) -> None:
         with redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(["policy-run"]), 0)

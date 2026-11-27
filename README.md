@@ -77,6 +77,8 @@ uv run --locked --extra policy humanoid policy-eval
 
 This reports falls, forward-speed error and sideways drift for three 10-second walks. Add `--candidate PATH --candidate-sha256 SHA256` to compare a verified ONNX export with the original Unitree policy on the same walks. [How the walking tests are scored](docs/official-baseline.md#m4-forward-comparison)
 
+`uv run --locked --extra policy humanoid policy-stand-eval` checks zero-command standing, reset tilts, and push recovery on CPU. It accepts the same candidate flags. [Standing protocol](docs/standing.md)
+
 ## Project notes
 
 - [Framework assessment, architecture, roadmap, and V1 acceptance](docs/architecture.md)

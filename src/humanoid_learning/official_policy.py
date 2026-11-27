@@ -109,6 +109,16 @@ def load_actor(path: Path, *, expected_sha256: str) -> InferenceSession:
     return session
 
 
+def load_compatible_actor(path: Path, digest: str, reference: InferenceSession) -> InferenceSession:
+    actor = load_actor(path, expected_sha256=digest)
+    official_metadata = reference.get_modelmeta().custom_metadata_map
+    candidate_metadata = actor.get_modelmeta().custom_metadata_map
+    for key in ("default_joint_pos", "action_scale", "joint_stiffness", "joint_damping"):
+        if candidate_metadata.get(key) != official_metadata[key]:
+            raise ValueError(f"Candidate ONNX metadata disagrees with the nominal contract for {key}.")
+    return actor
+
+
 def actor_action(session: InferenceSession, observation: NDArray[np.float32]) -> NDArray[np.float32]:
     if observation.shape != (1, 98) or observation.dtype != np.float32 or not np.isfinite(observation).all():
         raise ValueError("Expected a finite float32 observation of shape [1, 98].")

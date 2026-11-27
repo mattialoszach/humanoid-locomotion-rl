@@ -59,7 +59,7 @@ class WalkMetricsTests(unittest.TestCase):
                          ["candidate did not complete the trial"])
 
     def test_candidate_requires_checksum(self) -> None:
-        for command in ("policy-eval", "policy-run"):
+        for command in ("policy-eval", "policy-run", "policy-stand-eval"):
             for flag, value in (("--candidate", "policy.onnx"), ("--candidate-sha256", "a" * 64)):
                 with self.subTest(command=command, flag=flag):
                     with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as error:
