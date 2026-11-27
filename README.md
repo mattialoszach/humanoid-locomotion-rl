@@ -4,6 +4,12 @@ A simulation-only research project to teach a 29-actuator Unitree G1 to stand, r
 
 **Status.** M4 passed. The 6,256-update checkpoint passed all three nominal forward trials in native MuJoCo after resuming with the saved adaptive learning rate. Policy playback uses the resolved flat task in a scene separate from the raw preview. [M4 scores and artifacts](docs/official-baseline.md#adaptive-resume-m4-result)
 
+## Training progress
+
+![Five stages of G1 training replayed alongside the original Unitree policy at a +0.75 m/s forward command](docs/media/g1-learning-progress.gif)
+
+The five checkpoints and the original Unitree policy each replay the same 10-second trial. The final trained policy is in the bottom center and the Unitree reference is on its right. [Checkpoint sources and scores](docs/official-baseline.md#learning-progress-replay)
+
 ## Local quickstart
 
 Use `uv` (tested with 0.13.8) and Git from the repository root. The local lock installs MuJoCo and NumPy, not PyTorch, Warp, CUDA, or Isaac Sim. A standalone MuJoCo app does not install the Python bindings into this environment.
@@ -44,10 +50,10 @@ This checks the exact policy bytes, ordered tensor interface, and repeatable act
 
 ## Watch the G1 walk in MuJoCo
 
-If `artifacts/g1-reference/nominal-v1/` is missing, follow the [reference capture recipe](docs/official-baseline.md#upstream-flat-task-reference) first. From the repository root on macOS, open the official actor with this command.
+If `artifacts/g1-reference/nominal-v1/` is missing, follow the [reference capture recipe](docs/official-baseline.md#upstream-flat-task-reference) first. From the repository root on macOS, open the original Unitree policy at the forward command shown in the GIF.
 
 ```sh
-uv run --locked --extra policy mjpython -m humanoid_learning policy-run --viewer --seconds 10
+uv run --locked --extra policy mjpython -m humanoid_learning policy-run --viewer --seconds 10 --forward-mps 0.75
 ```
 
 Open the passing M4 checkpoint at +0.75 m/s with its recorded ONNX checksum.
