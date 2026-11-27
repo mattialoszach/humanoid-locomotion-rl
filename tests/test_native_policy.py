@@ -115,3 +115,28 @@ class NativePolicyTests(unittest.TestCase):
         self.assertEqual(exit_info.exception.code, 1)
         self.assertIn("parity failed", error.getvalue())
         launch.assert_not_called()
+
+    def test_viewer_uses_checked_candidate_after_official_parity(self) -> None:
+        candidate_actor = object()
+        checksum = "a" * 64
+        with (
+            patch("humanoid_learning.cli.load_actor", return_value=candidate_actor) as load,
+            patch("humanoid_learning.viewer.launch_viewer") as launch,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main([
+                "policy-run", "--viewer", "--candidate", "trained.onnx", "--candidate-sha256", checksum,
+                "--seconds", "10", "--forward-mps", "0.75",
+            ]), 0)
+        load.assert_called_once_with(Path("trained.onnx"), expected_sha256=checksum)
+        launch.assert_called_once()
+        run, reset, _ = launch.call_args.args
+        self.assertIs(run.actor, candidate_actor)
+        self.assertEqual(run.command, (0.75, 0.0, 0.0))
+        run.reset()
+        reset()
+        self.assertEqual(run.command, (0.75, 0.0, 0.0))
+        self.assertEqual(run.substep_limit * PHYSICS_DT, 10)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["policy_steps"], 100)
+        self.assertEqual(report["candidate_policy_sha256"], checksum)

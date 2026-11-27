@@ -59,10 +59,13 @@ class WalkMetricsTests(unittest.TestCase):
                          ["candidate did not complete the trial"])
 
     def test_candidate_requires_checksum(self) -> None:
-        with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as error:
-            main(["policy-eval", "--candidate", "policy.onnx"])
-        self.assertEqual(error.exception.code, 2)
-        self.assertIn("must be supplied together", stderr.getvalue())
+        for command in ("policy-eval", "policy-run"):
+            for flag, value in (("--candidate", "policy.onnx"), ("--candidate-sha256", "a" * 64)):
+                with self.subTest(command=command, flag=flag):
+                    with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as error:
+                        main([command, flag, value])
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn("must be supplied together", stderr.getvalue())
 
     @unittest.skipUnless(
         find_spec("onnxruntime") and DEFAULT_POLICY.is_file() and (DEFAULT_BUNDLE / "manifest.json").is_file(),

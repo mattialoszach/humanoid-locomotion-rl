@@ -231,6 +231,8 @@ The remote bundle is under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v5
 
 The 10-second replays compare each resumed save with the 6,205-update parent and the Unitree actor on the nominal scene at +0.75 m/s. Each MP4 has a matching GIF and a JSON record of the checkpoint's export, command and clip hashes. [Passing save](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/previews/m4-adaptive-6256-75.mp4) · [First resumed save](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/previews/m4-adaptive-6206-75.mp4)
 
+The same archived ONNX supports live replay on macOS at the scored command. [Open the passing policy in MuJoCo](../README.md#watch-the-g1-walk-in-mujoco)
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.

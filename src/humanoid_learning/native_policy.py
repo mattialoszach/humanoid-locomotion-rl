@@ -23,6 +23,7 @@ POLICY_DT = 0.02
 DECIMATION = 4
 PHASE_PERIOD = 0.6
 COMMAND = (0.5, 0.0, 0.0)
+FORWARD_MPS_RANGE = (0.1, 1.0)
 REFERENCE_SECONDS = 2
 MAX_WALK_SECONDS = 20
 POLICY_STEPS = round(REFERENCE_SECONDS / POLICY_DT)
@@ -121,8 +122,9 @@ class NativePolicyRun:
     def reset(self, *, seconds: int = REFERENCE_SECONDS, forward_mps: float = COMMAND[0]) -> None:
         if not REFERENCE_SECONDS <= seconds <= MAX_WALK_SECONDS:
             raise ValueError(f"Walk duration must be between {REFERENCE_SECONDS} and {MAX_WALK_SECONDS} seconds.")
-        if not 0.1 <= forward_mps <= 1.0:
-            raise ValueError("Forward walk command must be between 0.1 and 1.0 m/s.")
+        min_speed, max_speed = FORWARD_MPS_RANGE
+        if not min_speed <= forward_mps <= max_speed:
+            raise ValueError(f"Forward walk command must be between {min_speed} and {max_speed} m/s.")
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:] = self.initial_qpos
         self.data.qvel[:] = self.initial_qvel
@@ -175,9 +177,9 @@ class NativePolicyRun:
             self.stop_reason = "duration_reached"
 
 
-def explore_walk(run: NativePolicyRun, seconds: int) -> dict[str, object]:
-    """Measure a longer nominal walk without extending the reference parity claim."""
-    run.reset(seconds=seconds)
+def explore_walk(run: NativePolicyRun, seconds: int, *, forward_mps: float = COMMAND[0]) -> dict[str, object]:
+    """Measure an exploratory nominal walk."""
+    run.reset(seconds=seconds, forward_mps=forward_mps)
     while not run.finished():
         run.step()
     displacement = run.data.qpos[:3] - run.initial_qpos[:3]

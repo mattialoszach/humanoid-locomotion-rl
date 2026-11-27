@@ -18,8 +18,16 @@ from .model import (
     load_pinned_preview,
     motor_map,
 )
-from .native_policy import DEFAULT_BUNDLE, MAX_WALK_SECONDS, REFERENCE_SECONDS, NativePolicyRun, explore_walk
-from .official_policy import DEFAULT_POLICY, check_official_policy, load_official_actor
+from .native_policy import (
+    COMMAND,
+    DEFAULT_BUNDLE,
+    FORWARD_MPS_RANGE,
+    MAX_WALK_SECONDS,
+    REFERENCE_SECONDS,
+    NativePolicyRun,
+    explore_walk,
+)
+from .official_policy import DEFAULT_POLICY, check_official_policy, load_actor, load_official_actor
 from .policy_parity import check_native_parity
 from .simulation import Simulation
 
@@ -65,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     baseline = commands.add_parser("baseline", help="compare passive and bounded PD preview rollouts")
     policy = commands.add_parser("policy-check", help="probe the pinned official ONNX actor on CPU without physics")
     policy.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned policy.onnx")
-    playback = commands.add_parser("policy-run", help="validate and optionally view the official policy in native MuJoCo")
+    playback = commands.add_parser("policy-run", help="play the official or a verified candidate policy in native MuJoCo")
     playback.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned policy.onnx")
     playback.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="nominal flat-task reference bundle")
     playback.add_argument("--viewer", action="store_true", help="open the native viewer after parity passes")
@@ -73,18 +81,27 @@ def main(argv: list[str] | None = None) -> int:
         "--seconds", type=int, choices=range(REFERENCE_SECONDS, MAX_WALK_SECONDS + 1), default=REFERENCE_SECONDS,
         metavar="SECONDS", help="walk for 2–20 simulated seconds; beyond 2 seconds is exploratory (default: 2)",
     )
+    min_speed, max_speed = FORWARD_MPS_RANGE
+    playback.add_argument(
+        "--forward-mps", type=float, default=COMMAND[0], metavar="MPS",
+        help=f"fixed forward command between {min_speed} and {max_speed} m/s (default: {COMMAND[0]})",
+    )
     evaluation = commands.add_parser("policy-eval", help="measure or compare matched nominal forward walks")
     evaluation.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="path to the pinned Unitree actor")
     evaluation.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="nominal flat-task reference bundle")
-    evaluation.add_argument("--candidate", type=Path, help="export of the unchanged upstream flat task")
-    evaluation.add_argument("--candidate-sha256", help="candidate ONNX checksum from the training bundle")
+    policy_commands = {"policy-run": playback, "policy-eval": evaluation}
+    for command in policy_commands.values():
+        command.add_argument("--candidate", type=Path, help="compatible ONNX export for the resolved flat task")
+        command.add_argument("--candidate-sha256", help="candidate ONNX checksum from the training bundle")
     for command in (inspect, simulate, baseline):
         command.add_argument(
             "--assets", type=Path, default=DEFAULT_ASSET_DIR, help="directory containing scene_g1.xml and meshes"
         )
     args = parser.parse_args(argv)
-    if args.command == "policy-eval" and (args.candidate is None) != (args.candidate_sha256 is None):
-        evaluation.error("--candidate and --candidate-sha256 must be supplied together")
+    if args.command in policy_commands and (args.candidate is None) != (args.candidate_sha256 is None):
+        policy_commands[args.command].error("--candidate and --candidate-sha256 must be supplied together")
+    if args.command == "policy-run" and not min_speed <= args.forward_mps <= max_speed:
+        playback.error(f"--forward-mps must be between {min_speed} and {max_speed} m/s")
 
     try:
         if args.command == "policy-check":
@@ -100,13 +117,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "policy-run":
             run = NativePolicyRun(args.bundle, load_official_actor(args.policy))
             report = check_native_parity(run, args.bundle)
-            if not args.viewer and args.seconds > REFERENCE_SECONDS:
-                report["exploratory_rollout"] = explore_walk(run, args.seconds)
+            if args.candidate is not None:
+                run.actor = load_actor(args.candidate, expected_sha256=args.candidate_sha256)
+                report["candidate_policy_sha256"] = args.candidate_sha256
+            custom_walk = args.candidate is not None or args.forward_mps != COMMAND[0]
+            if custom_walk:
+                report["playback_forward_mps"] = args.forward_mps
+            if not args.viewer and (custom_walk or args.seconds > REFERENCE_SECONDS):
+                report["exploratory_rollout"] = explore_walk(run, args.seconds, forward_mps=args.forward_mps)
             print(json.dumps(report, indent=2, allow_nan=False), flush=True)
             if args.viewer:
                 from .viewer import launch_viewer
 
-                reset = partial(run.reset, seconds=args.seconds)
+                reset = partial(run.reset, seconds=args.seconds, forward_mps=args.forward_mps)
                 reset()
                 launch_viewer(run, reset, run.step, finished=run.finished)
             return 0

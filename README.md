@@ -42,15 +42,24 @@ uv run --locked --extra policy humanoid policy-check
 
 This checks the exact policy bytes, ordered tensor interface, and repeatable action response to synthetic observations. It never loads a MuJoCo scene or sends actions to actuators. See the [results and limits](docs/official-baseline.md).
 
-## Watch the official policy walk
+## Watch the G1 walk in MuJoCo
 
-If `artifacts/g1-reference/nominal-v1/` is missing, follow the [reference capture recipe](docs/official-baseline.md#upstream-flat-task-reference) first. Then on macOS run:
+If `artifacts/g1-reference/nominal-v1/` is missing, follow the [reference capture recipe](docs/official-baseline.md#upstream-flat-task-reference) first. From the repository root on macOS, open the official actor with this command.
 
 ```sh
 uv run --locked --extra policy mjpython -m humanoid_learning policy-run --viewer --seconds 10
 ```
 
-After the two-second parity check passes, the viewer opens paused. Press **Space** to start or pause, and **R** to reset. The policy runs live at a fixed +0.5 m/s command and pauses at the requested duration or at the 70° tilt limit. `--seconds` accepts 2–20 (default 2); anything beyond two seconds is an exploratory walk, not checked against upstream. Omit `--viewer` to report the check and, when requested, the longer walk headlessly. This uses the resolved flat task, not `simulate --viewer`'s raw preview.
+Open the passing M4 checkpoint at +0.75 m/s with its recorded ONNX checksum.
+
+```sh
+m4_policy=artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/transfer/policy.onnx
+uv run --locked --extra policy mjpython -m humanoid_learning policy-run \
+  --viewer --seconds 10 --forward-mps 0.75 --candidate "$m4_policy" \
+  --candidate-sha256 fefb76dbcf341a98bd3445e2ae9397f1a83e8d93e8ed0ed5d3d45a1873149ad7
+```
+
+The viewer opens paused after the two-second official parity check. Click the window and press **Space** to start or pause, and **R** to reset at the selected speed. The viewer pauses at the requested duration or at 70° of tilt. `--seconds` accepts 2–20 (default 2) and `--forward-mps` defaults to +0.5 m/s. Omit `--viewer` for headless playback. Use `policy-eval` for the scored M4 comparison.
 
 ## Measure the M4 baseline
 

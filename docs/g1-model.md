@@ -16,6 +16,8 @@ The [forward-focused training run](official-baseline.md#forward-focused-training
 
 The adaptive-rate continuation used that training configuration and restored the parent checkpoint's saved rate. Its export passed against the same nominal scene, free-pelvis reset, observation order and position actuator mapping. [M4 results](official-baseline.md#adaptive-resume-m4-result)
 
+Native `policy-run` checks the scene and upstream trace with the official actor before loading a supplied candidate. Candidate playback uses the candidate's verified ONNX bytes and the same observation order, 50 Hz policy clock, 200 Hz physics clock and position actuators. The selected forward command is held fixed with zero lateral and yaw commands. [macOS playback command](../README.md#watch-the-g1-walk-in-mujoco)
+
 | Quantity | Local `scene_g1.xml` | Raw training `g1.xml` | Resolved `Unitree-G1-Flat` |
 | --- | --- | --- | --- |
 | `nq`, `nv` | 36, 35 | 36, 35 | 36, 35 |
