@@ -2,13 +2,13 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-**Status.** M4 passed. The 6,256-update checkpoint passed all three nominal forward trials in native MuJoCo after resuming with the saved adaptive learning rate. Policy playback uses the resolved flat task in a scene separate from the raw preview. [M4 scores and artifacts](docs/official-baseline.md#adaptive-resume-m4-result)
+The final trained policy met the speed and sideways drift limits in all three MuJoCo walking tests, with forward commands of +0.25, +0.50 and +0.75 m/s. [Walking test results](docs/official-baseline.md#adaptive-resume-m4-result)
 
 ## Training progress
 
-![Five stages of G1 training replayed alongside the original Unitree policy at a +0.75 m/s forward command](docs/media/g1-learning-progress.gif)
+![Nine stages of G1 training, from early falls to forward walking, alongside the original Unitree policy](docs/media/g1-learning-progress.gif)
 
-The five checkpoints and the original Unitree policy each replay the same 10-second trial. The final trained policy is in the bottom center and the Unitree reference is on its right. [Checkpoint sources and scores](docs/official-baseline.md#learning-progress-replay)
+Nine training snapshots, from the first update to the final policy at 6,256 updates, run alongside the original Unitree policy. Each gets the same +0.75 m/s forward command for up to 10 seconds. A panel freezes if the robot loses balance. The final trained policy is at the bottom center, with the original Unitree policy to its right. [Checkpoint sources and scores](docs/official-baseline.md#learning-progress-replay)
 
 ## Local quickstart
 
@@ -56,18 +56,18 @@ If `artifacts/g1-reference/nominal-v1/` is missing, follow the [reference captur
 uv run --locked --extra policy mjpython -m humanoid_learning policy-run --viewer --seconds 10 --forward-mps 0.75
 ```
 
-Open the passing M4 checkpoint at +0.75 m/s with its recorded ONNX checksum.
+Open the final trained policy at +0.75 m/s with its recorded ONNX checksum.
 
 ```sh
-m4_policy=artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/transfer/policy.onnx
+trained_policy=artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/transfer/policy.onnx
 uv run --locked --extra policy mjpython -m humanoid_learning policy-run \
-  --viewer --seconds 10 --forward-mps 0.75 --candidate "$m4_policy" \
+  --viewer --seconds 10 --forward-mps 0.75 --candidate "$trained_policy" \
   --candidate-sha256 fefb76dbcf341a98bd3445e2ae9397f1a83e8d93e8ed0ed5d3d45a1873149ad7
 ```
 
-The viewer opens paused after the two-second official parity check. Click the window and press **Space** to start or pause, and **R** to reset at the selected speed. The viewer pauses at the requested duration or at 70° of tilt. `--seconds` accepts 2–20 (default 2) and `--forward-mps` defaults to +0.5 m/s. Omit `--viewer` for headless playback. Use `policy-eval` for the scored M4 comparison.
+The viewer opens paused after a two-second check against the original Unitree run. Click the window and press **Space** to start or pause, and **R** to reset at the selected speed. The viewer pauses at the requested duration or at 70° of tilt. `--seconds` accepts 2–20 (default 2) and `--forward-mps` defaults to +0.5 m/s. Omit `--viewer` for headless playback. Use `policy-eval` to score a policy.
 
-## Measure the M4 baseline
+## Compare walking performance
 
 With the same policy and reference bundle, run the headless CPU comparison suite:
 
@@ -75,7 +75,7 @@ With the same policy and reference bundle, run the headless CPU comparison suite
 uv run --locked --extra policy humanoid policy-eval
 ```
 
-This reports falls, forward-speed RMSE and sideways drift for three 10-second walks. Add `--candidate PATH --candidate-sha256 SHA256` to test a verified ONNX export against the Unitree actor on the same walks. See the [protocol, margins and measured reference](docs/official-baseline.md#m4-forward-comparison).
+This reports falls, forward-speed error and sideways drift for three 10-second walks. Add `--candidate PATH --candidate-sha256 SHA256` to compare a verified ONNX export with the original Unitree policy on the same walks. [How the walking tests are scored](docs/official-baseline.md#m4-forward-comparison)
 
 ## Project notes
 

@@ -234,15 +234,21 @@ The accepted save is `model_6250.pt` at counter 150,144. Its export differed fro
 
 #### Learning-progress replay
 
-The README GIF shows five saved stages and the original Unitree policy, all replayed at +0.75 m/s for 10 seconds in the nominal flat scene with zero lateral and yaw commands. The camera follows each robot. World X travel shows displacement from reset, and forward RMSE uses the moving pelvis axis over the scored window. [M4 measurement protocol](#m4-forward-comparison)
+The README GIF shows nine training snapshots and the original Unitree policy. Each gets the same +0.75 m/s forward command for up to 10 seconds in the nominal flat scene. The first two panels freeze at the 70° tilt cutoff, before the speed scoring window begins. The camera follows each robot. Forward distance is world X displacement from reset, and forward RMSE measures speed error along the pelvis axis over the scored window. [Walking test protocol](#m4-forward-comparison)
 
-| Stage | Checkpoint | World X travel (m) | Forward RMSE (m/s) |
-| --- | --- | ---: | ---: |
-| 3,000 updates | `model_2999.pt` | 0.116 | 0.7370 |
-| 4,902 updates | `model_4900.pt` | 2.917 | 0.4366 |
-| 5,505 updates | `model_5500.pt` | 5.367 | 0.1815 |
-| 6,205 updates | `model_6200.pt` | 6.197 | 0.0909 |
-| 6,256 updates, M4 pass | `model_6250.pt` | 6.292 | 0.0787 |
-| Original Unitree | Bundled `policy.onnx` | 7.228 | 0.0292 |
+| Stage | Checkpoint | Trial duration (s) | Forward distance (m) | Forward RMSE (m/s) |
+| --- | --- | ---: | ---: | ---: |
+| 1 update | `model_0.pt` | 1.35 | 0.762 | n/a |
+| 201 updates | `model_200.pt` | 0.51 | 0.019 | n/a |
+| 501 updates | `model_500.pt` | 10.00 | 0.007 | 0.7568 |
+| 1,501 updates | `model_1500.pt` | 10.00 | 0.022 | 0.7477 |
+| 3,000 updates | `model_2999.pt` | 10.00 | 0.116 | 0.7370 |
+| 4,902 updates | `model_4900.pt` | 10.00 | 2.917 | 0.4366 |
+| 5,505 updates | `model_5500.pt` | 10.00 | 5.367 | 0.1815 |
+| 6,205 updates | `model_6200.pt` | 10.00 | 6.197 | 0.0909 |
+| 6,256 updates, final trained policy | `model_6250.pt` | 10.00 | 6.292 | 0.0787 |
+| Original Unitree | Bundled `policy.onnx` | 10.00 | 7.228 | 0.0292 |
 
-The README GIF has SHA-256 `57fc76040a22e1c54a51ca184244bb979050f1db672ad4e540bc6edd8d395fc6`. The local render manifest records the actor, checkpoint, scene, report and clip checksums. The scene uses G1 assets from the pinned Unitree checkout. [README GIF](media/g1-learning-progress.gif) · [Render manifest](../artifacts/g1-training/m4-learning-gif/manifest.json) · [Original Unitree GIF](../artifacts/g1-training/m4-learning-gif/g1-original-unitree.gif) · [Unitree asset license](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/LICENCE)
+The first four snapshots use local ONNX exports from the initial training run. Their checkpoint hashes come from the export records.
+
+The README GIF has SHA-256 `fe3b05b1186fa3366b9bd4db3ac167918ba03ecfab5e53d6f2cb5d91e9a36d1d`. The local render manifest records the actor, checkpoint, scene, report and clip checksums. The scene uses G1 assets from the pinned Unitree checkout. [README GIF](media/g1-learning-progress.gif) · [Render manifest](../artifacts/g1-training/m4-learning-gif/manifest.json) · [Original Unitree GIF](../artifacts/g1-training/m4-learning-gif/g1-original-unitree.gif) · [Unitree asset license](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/LICENCE)
