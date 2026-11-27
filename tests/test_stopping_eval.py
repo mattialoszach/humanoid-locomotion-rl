@@ -6,7 +6,7 @@ import numpy as np
 
 from humanoid_learning.native_policy import PHYSICS_DT, NativePolicyRun
 from humanoid_learning.policy_eval import FORWARD_COMMANDS_MPS, TRIAL_SECONDS
-from humanoid_learning.stopping_eval import SWITCH_TIMES_S, measure_stop, score_suite
+from humanoid_learning.stopping_eval import SWITCH_TIMES_S, measure_forward_stop, measure_stop, score_suite
 
 
 class StoppingMetricsTests(unittest.TestCase):
@@ -54,6 +54,20 @@ class StoppingMetricsTests(unittest.TestCase):
         self.assertAlmostEqual(score["elapsed_s"], 5.005)
         self.assertFalse(score["final_quiet"])
         self.assertIsNone(score["quiet_onset_s_after_switch"])
+
+    def test_holdout_switch_preserves_frozen_gate_and_tick_alignment(self) -> None:
+        run = self.mock_run(4.7)
+        with self.assertRaisesRegex(ValueError, "frozen"):
+            measure_stop(run, 0.5, 4.7)
+        with self.assertRaisesRegex(ValueError, "policy tick"):
+            measure_forward_stop(run, 0.5, 4.71)
+        for switch_s in (2.0, 8.02, float("nan")):
+            with self.subTest(switch_s=switch_s), self.assertRaisesRegex(ValueError, "window"):
+                measure_forward_stop(run, 0.5, switch_s)
+        run.reset.assert_not_called()
+        score = measure_forward_stop(run, 0.5, 4.7)
+        self.assertEqual(score["pre_stop_speed_samples"], 135)
+        self.assertEqual(score["quiet_onset_s_after_switch"], 0.02)
 
     def test_gate_requires_every_schedule_to_walk_settle_on_time_and_stay_quiet(self) -> None:
         template = measure_stop(self.mock_run(5.0), 0.5, 5.0)

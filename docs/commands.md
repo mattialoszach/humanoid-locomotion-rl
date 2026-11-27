@@ -68,3 +68,55 @@ for updates in 6349 6363; do
     python "$pilot/replay.py" --updates "$updates" --forward 0.25 --switch 4.8
 done
 ```
+
+### First-update drift diagnosis
+
+**Hypothesis.** The first PPO update changed M5's moving actor enough to break its path, even with the unchanged reward. On the same +0.50 m/s walk, swap the first-update MLP tensors and the exported observation mean/scale separately into the accepted M5 ONNX. Keep the other tensors and native runner fixed. The four diagnostic swaps are inference only.
+
+| Actor tensors | Peak world-Y drift, limit 0.3399 m | Forward RMSE, m/s |
+| --- | ---: | ---: |
+| Accepted M5 | 0.2931 | 0.0344 |
+| Control, full first update | 0.3541 | 0.0354 |
+| Control, new normalizer only | 0.2932 | 0.0344 |
+| Control, new MLP only | 0.3802 | 0.0361 |
+| Treatment, full first update | 0.3825 | 0.0353 |
+| Treatment, new normalizer only | 0.2932 | 0.0344 |
+| Treatment, new MLP only | 0.3835 | 0.0355 |
+
+On 500 observations from the original M5 walk, the full first-update actors changed the same-input actions by up to 0.0588; the normalizer-only swaps changed them by less than `8e-5`. The MLP-only swaps reproduced the drift failure. At 10 s, the M5 pelvis headed about +19° off its initial direction, versus about +5° for both first updates. Projecting each planar displacement into and across the instantaneous heading shows why a straighter heading did not help: M5's +0.689 m world-Y component from forward motion partly offset −0.790 m from sideways motion. After the updates the positive component shrank to +0.167–0.181 m, so the net negative-Y displacement grew despite less sideways motion. This attributes the failure to changed moving actions in this seed and scene, not to a particular joint, loss term or universally bad learning rate.
+
+[Ablation script](../experiments/g1_m6_drift.py) · [Checksummed inputs and scored traces](../artifacts/g1-training/m6-zero-branch-v1/drift-checked/diagnosis.json), SHA-256 `521e802c8d1f1d630ab044b58641f389e8de91460f9572df7af61d1f595e918b`.
+
+### Forward-stop fix: November 28, 2026
+
+**Hypothesis.** Keep the accepted M5 actions exactly on moving commands and change only the zero-command behavior. The final trained treatment as a zero-only branch improved from 4/9 to 7/9 when paired with M5's moving branch. The two remaining misses were +0.25 m/s at 4.80 s and +0.50 m/s at 5.00 s. Three fixed blends of M5 and that trained branch at zero also did not pass. The pinned Unitree zero branch passed 9/9, so use it without fitting blend weights.
+
+The [CPU builder](../experiments/g1_m6_zero_twist.py) exports one explicit two-branch ONNX. The three raw twist components all equal zero → pinned Unitree; otherwise → the unchanged M5 ONNX subgraph. Both branches keep their own original normalization. Input and action interfaces are unchanged. The actor receives the real previous action at the handoff; nothing resets or pauses the simulator. This is an inference-only composite, not a new trained checkpoint or a monolithic learned actor. Only forward and zero commands are qualified.
+
+| Gate | Composite result |
+| --- | --- |
+| M4 walking | Pass; all three trajectories' scored metrics exactly match M5 |
+| M5 standing | Pass; same scores as Unitree, including 20/20 pushes |
+| M6 forward-to-zero | **9/9**; original M5 pre-stop RMSEs unchanged; latest quiet onset 1.10 s |
+| Existing guard | Both extra walk speeds and 20/20 shifted-heading pushes pass |
+| New shifted-stop guard | **9/9**; +0.375/+0.50/+0.625 m/s at 4.70/4.90/5.10 s, same limits; latest quiet onset 1.32 s |
+
+The export matched the selected branch bit-for-bit on 30,018 sampled observations, including actual switch observations, signed zero and tiny nonzero commands. The [matched replay](../artifacts/g1-training/m6-zero-branch-v1/matched-stop-025.mp4) ([provenance](../artifacts/g1-training/m6-zero-branch-v1/matched-stop-025.json)) shows +0.25 m/s to zero at 4.80 s over 10 s. M5 missed that trial; the composite started its quiet window 0.84 s after the switch. The [scored manifest](../artifacts/g1-training/m6-zero-branch-v1/composite/manifest.json) records the source policies, output checksum, and every report hash. Generated artifacts stay out of Git.
+
+From the repository root, with the pinned assets and archived M5 export available:
+
+```sh
+base=artifacts/g1-training/m5-fast-forward-v1/cpu-eval/fast-forward-control/policy-6288.onnx
+uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_zero_twist.py \
+  --moving "$base" --moving-sha256 6cbffc0cb64ec68918966eb9c0c1494e6c45356f270e1ca2e9a0e9aec21e186b \
+  --output artifacts/g1-training/m6-zero-branch-v1/rebuild
+uv run --locked --extra policy humanoid policy-stop-eval \
+  --candidate artifacts/g1-training/m6-zero-branch-v1/rebuild/policy.onnx \
+  --candidate-sha256 e6cc2b006a95b2d5df8377f2f104fb0d720a5971b6f3c0203c7ff0be9b512fe7
+```
+
+### Plan for the remaining M6 commands
+
+1. **Freeze forward as a regression gate.** Keep the qualified export and fixture hashes. Require all gates above and exact moving actions before replacing this forward/zero actor. Next add a held-out forward → zero → forward trial without resetting at either handoff to check restart timing.
+2. **Extend on CPU, one axis at a time.** Freeze matched active and stop windows for reverse −0.25 m/s, lateral ±0.25 m/s and turning ±0.50 rad/s. Score the pinned Unitree policy first, then any proposed moving branch. Check signed pelvis-axis velocity or yaw tracking during the active window, upright completion, and the same final quiet thresholds after zero. Do not use M5 for these unqualified commands by default. Keep the same resolved scene, observation order and phase/action history.
+3. **Accept one export only after cross-mode regression.** Require all previous gates, all new nominal transition gates, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. If a trained-only deliverable is required or the CPU baseline exposes a specific failed mode, isolate that branch and train on measured moving-to-zero transitions rather than updating the working gait. Preflight on CPU, and request GPU approval only for that measured gap.

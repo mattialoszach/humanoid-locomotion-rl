@@ -1,7 +1,7 @@
 """Milestone 6: matched forward-to-zero command transitions on CPU."""
 
 from hashlib import sha256
-from math import hypot, sqrt
+from math import hypot, isclose, sqrt
 from pathlib import Path
 from typing import Literal, TypedDict
 
@@ -47,7 +47,17 @@ class StopScore(TypedDict):
 def measure_stop(run: NativePolicyRun, forward_mps: float, switch_s: float) -> StopScore:
     if switch_s not in SWITCH_TIMES_S:
         raise ValueError("Use a switch time in the frozen walk-to-stop protocol.")
-    switch_step = round(switch_s / PHYSICS_DT)
+    return measure_forward_stop(run, forward_mps, switch_s)
+
+
+def measure_forward_stop(run: NativePolicyRun, forward_mps: float, switch_s: float) -> StopScore:
+    """Measure a forward stop at a policy tick; callers define and version their schedules."""
+    if not WARMUP_SECONDS < switch_s <= TRIAL_SECONDS - QUIET_SECONDS:
+        raise ValueError("A switch must leave a tracking window and a full final quiet window.")
+    switch_tick = round(switch_s / POLICY_DT)
+    if not isclose(switch_tick * POLICY_DT, switch_s, abs_tol=1e-9, rel_tol=0):
+        raise ValueError("Switch only at a policy tick.")
+    switch_step = switch_tick * DECIMATION
     warmup_steps = round(WARMUP_SECONDS / PHYSICS_DT)
     run.reset(seconds=TRIAL_SECONDS, forward_mps=forward_mps)
     rotation = np.empty(9)
