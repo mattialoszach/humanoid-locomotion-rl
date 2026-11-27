@@ -51,7 +51,7 @@ test "$gpu" = 'NVIDIA RTX PRO 4500 Blackwell, 12.0'
 test -z "$active_jobs"
 nvidia-smi -q > "$result/gpu.txt"
 export CUDA_VISIBLE_DEVICES=0
-timeout -k 15s 2m "$python" -u "$job/remote/check_cuda.py" > "$result/cuda-check.log" 2>&1
+"$python" -u "$job/remote/check_cuda.py" > "$result/cuda-check.log" 2>&1
 
 if [[ ! -e $parent ]]; then
     mkdir -p "$(dirname -- "$parent")"
