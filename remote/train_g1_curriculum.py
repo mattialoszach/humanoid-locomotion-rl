@@ -95,6 +95,38 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
     cfg.agent.load_checkpoint = rf"^model_{parent.iteration}\.pt$"
 
 
+def register_resume_task(cfg: TrainConfig) -> str:
+    """Use the Unitree trainer with an adaptive-rate restore after checkpoint load."""
+    from mjlab.tasks.registry import load_env_cfg, register_mjlab_task
+    from src.tasks.velocity.rl import VelocityOnPolicyRunner
+
+    class ResumeRunner(VelocityOnPolicyRunner):
+        def load(
+            self,
+            path: str,
+            load_cfg: dict | None = None,
+            strict: bool = True,
+            map_location: str | None = None,
+        ) -> dict:
+            infos = super().load(path, load_cfg=load_cfg, strict=strict, map_location=map_location)
+            optimizer_loaded = load_cfg is None or load_cfg.get("optimizer")
+            if optimizer_loaded and self.alg.schedule == "adaptive" and self.alg.desired_kl is not None:
+                (group,) = self.alg.optimizer.param_groups
+                self.alg.learning_rate = float(group["lr"])
+                print(f"[INFO] Restored adaptive learning rate {self.alg.learning_rate:.9g} from checkpoint.")
+            return infos
+
+    task_id = f"{TASK}-Resume"
+    register_mjlab_task(
+        task_id=task_id,
+        env_cfg=cfg.env,
+        play_env_cfg=load_env_cfg(TASK, play=True),
+        rl_cfg=cfg.agent,
+        runner_cls=ResumeRunner,
+    )
+    return task_id
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=("control", "delayed", "delayed-extension", "forward-focus"))
@@ -141,7 +173,7 @@ def main() -> None:
         state = torch.load(stream, map_location="cpu", weights_only=True)
     if state["iter"] != parent.iteration or state["infos"]["env_state"]["common_step_counter"] != parent.counter:
         raise ValueError("Parent iteration or curriculum counter mismatch.")
-    launch_training(TASK, cfg)
+    launch_training(register_resume_task(cfg), cfg)
 
 
 if __name__ == "__main__":

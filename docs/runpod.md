@@ -199,6 +199,16 @@ The remote bundle is under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v5
 
 The local +0.75 m/s replays compare the training parent, the saved actor and the Unitree reference at matched commands for 10 seconds. See the [closest save](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/forward-focus/previews/m4-forward-6205-75.mp4) and [final save](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/forward-focus/previews/m4-forward-6404-75.mp4). The same directory holds GIFs and clip metadata.
 
+### Adaptive learning rate on resume
+
+The [M4 launcher](../remote/train_g1_curriculum.py) restores the adaptive controller's rate from the optimizer after Unitree loads a checkpoint. In the pinned RSL-RL implementation the optimizer loads its saved rate, and the controller starts with the configured default. The controller then writes its own rate into the optimizer before the first Adam step. Restoring both values carries over the previous run's step size. The controller can then raise or lower it based on how far the policy's action distribution moves relative to the collected rollout. [Pinned RSL-RL implementation](https://github.com/leggedrobotics/rsl_rl/blob/4c9900fe242805266b30a91cd75302a6ad376833/rsl_rl/algorithms/ppo.py)
+
+The launcher uses MJLab's task registry to select a Unitree runner subclass with this load hook. The hook logs the restored rate. The resolved configuration still records the configured startup default. The historical runs above used the original upstream resume behavior.
+
+**CPU check (November 27, 2026).** Ran the upstream training entry point for one 24-step rollout and one PPO update on one world, using CPU-mapped copies of the checksummed 5,204- and 6,205-update checkpoints. The original runner applied `1e-3` on its first Adam step in both cases. The fixed runner applied the saved `2.25e-5` and `1e-5`, respectively. Both fixed runs still adjusted the rate up and down within the update. The counters advanced by 24, optimizer steps advanced by 20, and both ONNX exports validated. The CPU check establishes the startup behavior. GPU training and the effect on M4 scores remain untested with the fix.
+
+The local regression trace and command script are under `artifacts/g1-training/resume-lr-fix-cpu/`. The observed optimizer step rates are in `verified-runs/results.json` (SHA-256 `b09e76eff7e16ea39243e9f4ac9a83a0841bb14a0534a0f3f5f2b1e5a974a084`).
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.
