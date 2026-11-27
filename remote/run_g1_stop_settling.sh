@@ -64,7 +64,7 @@ for arm in "${arms[@]}"; do
     arm_result="$result/$arm"
     mkdir "$arm_result"
     date -u +%FT%TZ > "$arm_result/start.utc"
-    timeout -k 15s 6m "$python" -u "$job/remote/train_g1_curriculum.py" "$arm" "g1-m6-$arm" \
+    "$python" -u "$job/remote/train_g1_curriculum.py" "$arm" "g1-m6-$arm" \
         > "$arm_result/training.log" 2>&1
     date -u +%FT%TZ > "$arm_result/end.utc"
     grep -F '[INFO] Restored adaptive learning rate 7.59375e-05 from checkpoint.' "$arm_result/training.log"
