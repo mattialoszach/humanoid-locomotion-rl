@@ -1,4 +1,4 @@
-"""Resume an M4 curriculum experiment using the pinned Unitree trainer."""
+"""Resume a bounded G1 experiment using the pinned Unitree trainer."""
 
 from __future__ import annotations
 
@@ -9,14 +9,17 @@ import sys
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 from profile_g1 import SEED, STEPS, TASK, UNITREE_REV, clean_checkout
 
 if TYPE_CHECKING:
     from scripts.train import TrainConfig
 
-Arm = Literal["control", "delayed", "delayed-extension", "forward-focus", "forward-resume"]
+Arm = Literal[
+    "control", "delayed", "delayed-extension", "forward-focus", "forward-resume", "standing-control", "standing-exposure",
+]
+STANDING_ARMS = ("standing-control", "standing-exposure")
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
 PARENT_ITERATION = 4900
 PARENT_COUNTER = 117_648
@@ -26,6 +29,9 @@ FORWARD_UPDATES = 1_200
 FORWARD_RESUME_UPDATES = 300
 FORWARD_RESUME_SAVE_INTERVAL = 25
 FORWARD_RANGE_MPS = (0.20, 0.80)
+STANDING_UPDATES = 200
+STANDING_CONTROL_FRACTION = 0.05
+STANDING_EXPOSURE_FRACTION = 0.20
 WORLDS = 512
 EXPANSION_COUNTER = 120_000
 FINAL_COUNTER = PARENT_COUNTER + UPDATES * STEPS
@@ -58,9 +64,17 @@ FORWARD_RESUME_PARENT = ParentCheckpoint(
     counter=148_920,
     sha256="7f187d8af71b5556437c734bba5a031edb19f08d61c63fd8b1299f6ad5bc239e",
 )
+STANDING_PARENT = ParentCheckpoint(
+    run="2026-11-27_09-48-48_g1-m4-adaptive-resume-6205",
+    iteration=6250,
+    counter=150_144,
+    sha256="723601ee44d3707ebe890778d6db1c82ad13481c3384a663c86f4186364f29e3",
+)
 
 
 def checkpoint_for(arm: Arm) -> ParentCheckpoint:
+    if arm in STANDING_ARMS:
+        return STANDING_PARENT
     if arm == "forward-resume":
         return FORWARD_RESUME_PARENT
     if arm == "forward-focus":
@@ -81,7 +95,7 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
     twist = cfg.env.commands["twist"]
     ranges = twist.ranges
-    if arm in ("forward-focus", "forward-resume"):
+    if arm in ("forward-focus", "forward-resume", *STANDING_ARMS):
         del cfg.env.curriculum["command_vel"]
         twist.heading_command = False
         ranges.heading = None
@@ -97,7 +111,14 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
     cfg.env.scene.num_envs = WORLDS
     cfg.env.seed = cfg.agent.seed = SEED
-    if arm == "forward-resume":
+    if arm in STANDING_ARMS:
+        if twist.rel_standing_envs != STANDING_CONTROL_FRACTION:
+            raise ValueError("Unexpected upstream standing sampling fraction.")
+        if arm == "standing-exposure":
+            twist.rel_standing_envs = STANDING_EXPOSURE_FRACTION
+        cfg.agent.max_iterations = STANDING_UPDATES
+        cfg.agent.save_interval = FORWARD_RESUME_SAVE_INTERVAL
+    elif arm == "forward-resume":
         cfg.agent.max_iterations = FORWARD_RESUME_UPDATES
         cfg.agent.save_interval = FORWARD_RESUME_SAVE_INTERVAL
     elif arm == "forward-focus":
@@ -145,7 +166,7 @@ def register_resume_task(cfg: TrainConfig) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arm", choices=("control", "delayed", "delayed-extension", "forward-focus", "forward-resume"))
+    parser.add_argument("arm", choices=get_args(Arm))
     parser.add_argument("run_name")
     parser.add_argument("--resolve-only", type=Path, metavar="CONFIG_DIR")
     args = parser.parse_args()

@@ -37,3 +37,9 @@ Two native M5 runs on macOS ARM64 with MuJoCo 3.5.0 and ONNX Runtime 1.32.0 prod
 The replay uses the same zero command and 180° push as the scored trial. The render command from the repository root is `uv run --offline --locked --extra policy --with imageio-ffmpeg==0.8.1 --with pillow==12.3.0 python artifacts/g1-training/m5-standing-v1/render_standing.py`. It verifies both replays against the scored JSON before encoding.
 
 **Limits.** These are deterministic trials in one nominal scene. Push headings span the circle but share the same force, onset and reset. This is not a fall-rate estimate or a substitute for moving-to-stop tests and held-out V1 robustness evaluation.
+
+### Upstream CPU diagnosis
+
+The same 60 s nominal trial in the pinned upstream CPU task isolated training behavior from native playback. The checksummed M4 Torch checkpoint and its ONNX were fed the same pre-step observations, with the Torch actor controlling the trial. All 3,000 observations kept the zero command and masked phase. The maximum Torch/ONNX action difference was `7.15e-7`. Both actors completed the trial; the trained actor's final planar speed peak was 0.10161 m/s and Unitree's was 0.00008 m/s. The failure reproduces without the native wrapper or ONNX export controlling the trained rollout. This test did not reproduce the perturbation trials in Warp.
+
+Run `PYTHONPATH=src:remote PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES='' uv run --offline --no-project --python 3.12 --with-requirements remote/requirements-reference-macos.txt python artifacts/g1-training/m5-standing-v1/diagnose_standing.py` from the repo root. [Diagnostic report](../artifacts/g1-training/m5-standing-v1/upstream-nominal.json), SHA-256 `865599fd5bd59ff1c05327bcc1fde91e81f58e96a4b7dcf5e3de5838539b5b20`. See the [bounded follow-up](runpod.md#m5-standing-exposure-pilot) before using a Pod.

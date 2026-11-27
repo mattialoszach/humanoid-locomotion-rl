@@ -233,9 +233,41 @@ The 10-second replays compare each resumed save with the 6,205-update parent and
 
 The same archived ONNX supports live replay on macOS at the scored command. [Open the passing policy in MuJoCo](../README.md#watch-the-g1-walk-in-mujoco)
 
-## M5 activation gate
+## M5 standing-exposure pilot
 
-Keep the Pod off for the [M5 standing screen](standing.md). Benchmark the checksummed M4 and bundled Unitree actors on native CPU before proposing another training run. Do not activate the Pod unless the CPU results justify GPU work, a single-change experiment with a stop rule and budget is ready, and the user has explicitly approved it.
+**Ready for approval; no GPU work started.** The [native and upstream CPU tests](standing.md#upstream-cpu-diagnosis) reproduced the M4 actor's failure to settle at zero command. Test whether increasing the probability of a zero-command interval at resampling improves standing without losing M4 walking. Resume the same verified M4 `model_6250.pt` (counter 150,144, saved rate `1e-5`) in both arms. `standing-control` keeps the 5% zero-command probability; `standing-exposure` raises it to 20%. Keep the forward range, scene, randomization, rewards, PPO settings, 512 worlds, seed 42, and save interval of 25 updates. The 200-update cap per arm yields counter 154,944 at `model_6449.pt`. A matched control separates the effect of sampling from that of simply taking more PPO steps.
+
+**Activation and stop rule.** Only activate the existing Pod after explicit approval of this pilot and a **20-minute maximum Pod session**. Use the locked runtime and the existing volume with the M4 parent. Stop on setup/config/checksum failure or if either arm exceeds its six-minute trainer deadline; do not retry, extend, or scale on the same approval. Shut the Pod down after preserving the artifacts, before CPU evaluation; if transfer cannot finish within budget, retain the artifacts on the persistent volume and stop anyway.
+
+After approval, use Bash from the pinned Unitree checkout on the volume. Set `py` to the locked Linux venv's Python, `remote_src` to this revision's `remote/` on the volume, and `out` to a new absolute output path on the persistent volume. Run `uv pip check --python "$py"` and verify a single idle GPU as in the [preflight](#preflight).
+
+```bash
+set -euo pipefail
+mkdir "$out"
+unset MUJOCO_GL PYOPENGL_PLATFORM
+export PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES=0 WANDB_MODE=disabled
+timeout -k 15s 2m env PYTHONPATH="$PWD" "$py" "$remote_src/check_cuda.py" > "$out/cuda-check.log" 2>&1
+for arm in standing-control standing-exposure; do
+  "$py" "$remote_src/train_g1_curriculum.py" "$arm" "g1-m5-$arm" --resolve-only "$out/$arm-planned"
+done
+sed 's/rel_standing_envs: 0\.05$/rel_standing_envs: 0.2/' "$out/standing-control-planned/env.yaml" |
+  cmp - "$out/standing-exposure-planned/env.yaml"
+sed 's/run_name: g1-m5-standing-control$/run_name: g1-m5-standing-exposure/' "$out/standing-control-planned/agent.yaml" |
+  cmp - "$out/standing-exposure-planned/agent.yaml"
+for arm in standing-control standing-exposure; do
+  timeout -k 15s 6m "$py" -u "$remote_src/train_g1_curriculum.py" "$arm" "g1-m5-$arm" > "$out/$arm.log" 2>&1
+  grep -F '[INFO] Restored adaptive learning rate 1e-05 from checkpoint.' "$out/$arm.log"
+done
+```
+
+Both plans resolved on the pinned CPU checkout without launching training. The control environment matched the archived M4 plan byte-for-byte. The exposure plan differed from control only in `commands.twist.rel_standing_envs` and the agent run name. Planned SHA-256 checksums:
+
+| Arm | Environment | Agent |
+| --- | --- | --- |
+| Control | `3339efde24e2107f6d11ff249d2262d1cce91c9e0fd4c52a45bab4e62d813550` | `135b0a3636febadbfa20527a1cc7bb5a944689eaa23d696dc08d266a33bbe84b` |
+| Exposure | `d2fab57341f6fc8b933bcea8d613121db46cf852b8b5bda935ffcf0186192495` | `d23786b8a4b1c0f20bd069eea00e0c8ec99bf67a52d15bcdaa76e850b4eec6e7` |
+
+**Scoring and transfer.** Verify both training counters and runtime config deltas, no non-finite training metrics, and no CUDA/solver capacity errors. Checksum and preserve the per-arm configs, logs, TensorBoard events, checkpoints, and final exports together. Re-export intermediate snapshots on CPU and pair each export with its checkpoint checksum and action-probe result. Score saves at matched counters on both the frozen [M4 walking gate](official-baseline.md#m4-forward-comparison) and [M5 standing gate](standing.md); repeat both gates on any passing candidate. A save must pass both gates to replace the M4 actor. If both arms pass, do not credit the higher standing fraction solely for the pass; if neither passes, record the paired result without extending the run. This is one parent and seed, not a robustness or transition test.
 
 ## Artifacts and observability
 
