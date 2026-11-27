@@ -11,7 +11,9 @@ from unittest.mock import patch
 import numpy as np
 
 from humanoid_learning.cli import main
-from humanoid_learning.native_policy import DEFAULT_BUNDLE, NUMERICAL_WARNINGS, PHYSICS_DT, NativePolicyRun, verified_manifest
+from humanoid_learning.native_policy import (
+    DECIMATION, DEFAULT_BUNDLE, NUMERICAL_WARNINGS, PHYSICS_DT, NativePolicyRun, verified_manifest,
+)
 from humanoid_learning.official_policy import DEFAULT_POLICY, OBSERVATION_SLICES, load_official_actor
 from humanoid_learning.standing_eval import StandingTrial, reset_pose
 
@@ -100,6 +102,30 @@ class NativePolicyTests(unittest.TestCase):
         self.assertEqual(extended["elapsed_seconds"], 10.0)
         self.assertEqual(extended["stop_reason"], "duration_reached")
         self.assertGreater(extended["forward_displacement_m"], 4.5)
+
+    def test_stop_command_changes_only_observation_command_and_phase_at_boundary(self) -> None:
+        run = NativePolicyRun(DEFAULT_BUNDLE, load_official_actor(DEFAULT_POLICY))
+        run.step()
+        with self.assertRaisesRegex(ValueError, "policy boundary"):
+            run.stop_walking()
+        for _ in range(DECIMATION - 1):
+            run.step()
+        position, velocity, target = run.data.qpos.copy(), run.data.qvel.copy(), run.target.copy()
+        before = run.observation(1, run.previous_action).copy()
+        run.stop_walking()
+        self.assertEqual(run.substep, DECIMATION)
+        self.assertAlmostEqual(run.data.time, DECIMATION * PHYSICS_DT)
+        np.testing.assert_array_equal(run.data.qpos, position)
+        np.testing.assert_array_equal(run.data.qvel, velocity)
+        np.testing.assert_array_equal(run.target, target)
+        command_start, _ = OBSERVATION_SLICES["command"]
+        _, phase_stop = OBSERVATION_SLICES["phase"]
+        self.assertTrue(np.any(before[0, command_start:phase_stop]))
+        before[0, command_start:phase_stop] = 0.0
+        with patch("humanoid_learning.native_policy.actor_action", return_value=run.previous_action) as actor:
+            run.step()
+        actor.assert_called_once()
+        np.testing.assert_array_equal(actor.call_args.args[1], before)
 
     def test_overtilted_walk_stops_without_automatic_reset(self) -> None:
         run = NativePolicyRun(DEFAULT_BUNDLE, load_official_actor(DEFAULT_POLICY))

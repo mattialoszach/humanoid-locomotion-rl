@@ -24,6 +24,7 @@ DECIMATION = 4
 PHASE_PERIOD = 0.6
 PHASE_STAND_COMMAND_NORM = 0.1
 COMMAND = (0.5, 0.0, 0.0)
+STAND_COMMAND = (0.0, 0.0, 0.0)
 FORWARD_MPS_RANGE = (0.1, 1.0)
 REFERENCE_SECONDS = 2
 MAX_WALK_SECONDS = 20
@@ -132,7 +133,13 @@ class NativePolicyRun:
     def reset_stand(self, *, seconds: int) -> None:
         if not REFERENCE_SECONDS <= seconds <= MAX_STAND_SECONDS:
             raise ValueError(f"Standing duration must be between {REFERENCE_SECONDS} and {MAX_STAND_SECONDS} seconds.")
-        self._reset(seconds, (0.0, 0.0, 0.0))
+        self._reset(seconds, STAND_COMMAND)
+
+    def stop_walking(self) -> None:
+        """Change the command to zero without resetting or pausing physics."""
+        if self.finished() or self.substep % DECIMATION:
+            raise ValueError("Switch to standing only at an active policy boundary.")
+        self.command = STAND_COMMAND
 
     def _reset(self, seconds: int, command: tuple[float, float, float]) -> None:
         mujoco.mj_resetData(self.model, self.data)

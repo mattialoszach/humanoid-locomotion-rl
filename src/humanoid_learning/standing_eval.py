@@ -8,6 +8,7 @@ from typing import Literal, TypedDict
 
 import mujoco
 import numpy as np
+from numpy.typing import NDArray
 
 from .native_policy import DECIMATION, PHYSICS_DT, POLICY_DT, TILT_LIMIT_DEG, NativePolicyRun
 from .official_policy import POLICY_SHA256, UNITREE_REVISION, load_compatible_actor, load_official_actor
@@ -81,18 +82,30 @@ def quiet_window(samples: list[MotionSample]) -> bool:
     return len(samples) == QUIET_SAMPLES and all(sample.quiet() for sample in samples)
 
 
-def recovery_delay(samples: list[MotionSample]) -> float | None:
+def sample_motion(run: NativePolicyRun, rotation: NDArray[np.float64]) -> MotionSample:
+    mujoco.mju_quat2Mat(rotation, run.data.qpos[3:7])
+    return MotionSample(run.substep, hypot(*run.data.qvel[:2]), abs(float(rotation[6:] @ run.data.qvel[3:6])))
+
+
+def quiet_onset_steps(samples: list[MotionSample], *, after_step: int) -> int | None:
     consecutive = 0
+    previous_step = after_step
     for sample in samples:
-        if sample.substep <= PUSH_RELEASE_STEP:
+        if sample.substep <= after_step:
             continue
+        if sample.substep - previous_step != DECIMATION:
+            consecutive = 0
+        previous_step = sample.substep
         consecutive = consecutive + 1 if sample.quiet() else 0
         if consecutive == QUIET_SAMPLES:
-            first_step = sample.substep - (QUIET_SAMPLES - 1) * DECIMATION
-            delay_steps = first_step - PUSH_RELEASE_STEP
-            if delay_steps <= round(RECOVERY_DEADLINE_S / PHYSICS_DT):
-                return delay_steps * PHYSICS_DT
-            return None
+            return sample.substep - (QUIET_SAMPLES - 1) * DECIMATION - after_step
+    return None
+
+
+def recovery_delay(samples: list[MotionSample]) -> float | None:
+    delay = quiet_onset_steps(samples, after_step=PUSH_RELEASE_STEP)
+    if delay is not None and delay <= round(RECOVERY_DEADLINE_S / PHYSICS_DT):
+        return delay * PHYSICS_DT
     return None
 
 
@@ -128,9 +141,7 @@ def measure_standing(run: NativePolicyRun, trial: StandingTrial) -> StandingScor
             peak_drift = max(peak_drift, hypot(*(run.data.qpos[:2] - run.initial_qpos[:2])))
             min_height = min(min_height, float(run.data.qpos[2]))
             if run.substep % DECIMATION == 0:
-                mujoco.mju_quat2Mat(rotation, run.data.qpos[3:7])
-                samples.append(MotionSample(run.substep, hypot(*run.data.qvel[:2]),
-                                            abs(float(rotation[6:] @ run.data.qvel[3:6]))))
+                samples.append(sample_motion(run, rotation))
     finally:
         wrench[:] = 0.0
 

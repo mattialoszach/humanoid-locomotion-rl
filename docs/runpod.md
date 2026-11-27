@@ -304,6 +304,14 @@ The [local archive](../artifacts/g1-training/m5-fast-forward-v1/result.tar.gz), 
 
 The [CPU score and acceptance](standing.md#fast-forward-pilot-and-m5-acceptance) verified the intended config delta and the final counter of 152,568. The earliest save in both arms passed the unchanged M4/M5 gates and the extra commands and push headings. Use the control `model_6280.pt` as the M5 baseline; do not use either final save or extend this run. Further GPU experiments still require separate approval.
 
+## M6 stop-settling follow-up
+
+The [CPU stop gate](commands.md#cpu-result-november-27-2026) found that both archived M5-qualified exports still moved too much after some zero-command switches. Neither fell or missed a pre-stop tracking allowance. Keep the pinned Unitree actor as the passing reference and the accepted `model_6280.pt` as the fixed-command baseline.
+
+**Proposed next training experiment, not staged or approved.** Resume two short seed-42 arms from the accepted M5 checkpoint using the same 512-world task and restored optimizer rate. Keep the control unchanged. In the treatment, double only the existing squared planar velocity error in the linear tracking reward exponent at exactly zero twist. Leave vertical tracking, nonzero commands, sampling, all other rewards and physics unchanged. The hypothesis is that a stronger incentive to arrest residual planar motion helps stops without changing the incentive to track forward commands. This could also change standing or push responses; those are regressions to check, not assumed wins.
+
+Before starting a Pod, stage the launcher and verify the parent hash, reward delta and resolved configs in CPU-only preflight. Then request approval for one bounded paired run (up to 75 updates per arm, saving every 10 updates and at the end). Score checksummed exports on the frozen M4 and M5 gates and their extra-speed/shifted-push guard, then require 9/9 M6 stops. Do not extend the pilot or accept an actor that regresses an earlier gate. Reverse, lateral and turning training are out of scope for this pair.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.

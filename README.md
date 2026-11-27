@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-The accepted flat-ground policy met the tracking and sideways drift limits at +0.25, +0.50 and +0.75 m/s, stood quietly for 60 s, and passed all 20 original and 20 shifted-heading push trials. These fixed-command tests do not yet cover walk-to-stop transitions. [M5 results and CPU evaluation commands](docs/standing.md#fast-forward-pilot-and-m5-acceptance)
+The accepted flat-ground policy met the tracking and sideways drift limits at +0.25, +0.50 and +0.75 m/s, stood quietly for 60 s, and passed all 20 original and 20 shifted-heading push trials. It stayed upright in all nine [M6 walk-to-stop trials](docs/commands.md) but settled in time in only four; the original Unitree policy passed all nine. [M5 results and CPU evaluation commands](docs/standing.md#fast-forward-pilot-and-m5-acceptance)
 
 ## Training progress
 
@@ -78,6 +78,8 @@ uv run --locked --extra policy humanoid policy-eval
 This reports falls, forward-speed error and sideways drift for three 10-second walks. Add `--candidate PATH --candidate-sha256 SHA256` to compare a verified ONNX export with the original Unitree policy on the same walks. [How the walking tests are scored](docs/official-baseline.md#m4-forward-comparison)
 
 `uv run --locked --extra policy humanoid policy-stand-eval` checks zero-command standing, reset tilts, and push recovery on CPU. It accepts the same candidate flags. [Standing protocol](docs/standing.md)
+
+`uv run --locked --extra policy humanoid policy-stop-eval` scores nine continuous forward-to-zero transitions on CPU. It accepts the same candidate flags. [Walk-to-stop protocol and results](docs/commands.md)
 
 ## Project notes
 

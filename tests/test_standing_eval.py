@@ -15,6 +15,7 @@ from humanoid_learning.standing_eval import (
     MotionSample,
     StandingTrial,
     measure_standing,
+    quiet_onset_steps,
     quiet_window,
     recovery_delay,
 )
@@ -37,6 +38,11 @@ class StandingMetricsTests(unittest.TestCase):
         self.assertEqual(recovery_delay(timeline(QUIET_SAMPLES)), 2.0)
         self.assertIsNone(recovery_delay(timeline(QUIET_SAMPLES + 1)))
         self.assertIsNone(recovery_delay(timeline(1)[:-1]))
+
+    def test_quiet_onset_cannot_bridge_a_missing_sample(self) -> None:
+        timeline = [MotionSample(step * DECIMATION, 0.0, 0.0) for step in range(1, QUIET_SAMPLES + 2)]
+        del timeline[9]
+        self.assertIsNone(quiet_onset_steps(timeline, after_step=0))
 
     def stand(self, *, fall_step: int | None = None) -> tuple[Mock, list[int]]:
         run = Mock(spec=NativePolicyRun)
