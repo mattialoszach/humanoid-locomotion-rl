@@ -18,10 +18,12 @@ if TYPE_CHECKING:
 
 Arm = Literal[
     "control", "delayed", "delayed-extension", "forward-focus", "forward-resume", "standing-control", "standing-exposure",
-    "fast-forward-control", "fast-forward-tracking",
+    "fast-forward-control", "fast-forward-tracking", "stop-control", "stop-settling",
 ]
 STANDING_ARMS = ("standing-control", "standing-exposure")
 FAST_FORWARD_ARMS = ("fast-forward-control", "fast-forward-tracking")
+STOP_ARMS = ("stop-control", "stop-settling")
+SHORT_PILOT_ARMS = (*FAST_FORWARD_ARMS, *STOP_ARMS)
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
 PARENT_ITERATION = 4900
 PARENT_COUNTER = 117_648
@@ -32,8 +34,8 @@ FORWARD_RESUME_UPDATES = 300
 FORWARD_RESUME_SAVE_INTERVAL = 25
 FORWARD_RANGE_MPS = (0.20, 0.80)
 STANDING_UPDATES = 200
-FAST_FORWARD_UPDATES = 75
-FAST_FORWARD_SAVE_INTERVAL = 10
+SHORT_PILOT_UPDATES = 75
+SHORT_PILOT_SAVE_INTERVAL = 10
 STANDING_CONTROL_FRACTION = 0.05
 STANDING_EXPOSURE_FRACTION = 0.20
 WORLDS = 512
@@ -80,9 +82,17 @@ FAST_FORWARD_PARENT = ParentCheckpoint(
     counter=150_768,
     sha256="84fa239b45e1e3a74c4f68a5050b5e47606aeb54726824ac2908959ef26b907e",
 )
+STOP_PARENT = ParentCheckpoint(
+    run="2026-11-27_14-58-21_g1-m5-fast-forward-control",
+    iteration=6280,
+    counter=150_912,
+    sha256="043e45d273986ad48f8fe19ecf67f91548f2f37f36692acfe7b13d2034318068",
+)
 
 
 def checkpoint_for(arm: Arm) -> ParentCheckpoint:
+    if arm in STOP_ARMS:
+        return STOP_PARENT
     if arm in FAST_FORWARD_ARMS:
         return FAST_FORWARD_PARENT
     if arm in STANDING_ARMS:
@@ -107,7 +117,7 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
     twist = cfg.env.commands["twist"]
     ranges = twist.ranges
-    if arm in ("forward-focus", "forward-resume", *STANDING_ARMS, *FAST_FORWARD_ARMS):
+    if arm in ("forward-focus", "forward-resume", *STANDING_ARMS, *SHORT_PILOT_ARMS):
         del cfg.env.curriculum["command_vel"]
         twist.heading_command = False
         ranges.heading = None
@@ -123,26 +133,26 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
     cfg.env.scene.num_envs = WORLDS
     cfg.env.seed = cfg.agent.seed = SEED
-    if arm in (*STANDING_ARMS, *FAST_FORWARD_ARMS):
+    if arm in (*STANDING_ARMS, *SHORT_PILOT_ARMS):
         if twist.rel_standing_envs != STANDING_CONTROL_FRACTION:
             raise ValueError("Unexpected upstream standing sampling fraction.")
-        if arm == "standing-exposure" or arm in FAST_FORWARD_ARMS:
+        if arm == "standing-exposure" or arm in SHORT_PILOT_ARMS:
             twist.rel_standing_envs = STANDING_EXPOSURE_FRACTION
-        if arm in FAST_FORWARD_ARMS:
-            cfg.agent.max_iterations = FAST_FORWARD_UPDATES
-            cfg.agent.save_interval = FAST_FORWARD_SAVE_INTERVAL
+        if arm in SHORT_PILOT_ARMS:
+            cfg.agent.max_iterations = SHORT_PILOT_UPDATES
+            cfg.agent.save_interval = SHORT_PILOT_SAVE_INTERVAL
         else:
             cfg.agent.max_iterations = STANDING_UPDATES
             cfg.agent.save_interval = FORWARD_RESUME_SAVE_INTERVAL
-        if arm == "fast-forward-tracking":
-            from g1_tracking_reward import track_fast_forward_velocity, track_linear_velocity
+        if arm in ("fast-forward-tracking", "stop-settling"):
+            from g1_tracking_reward import track_fast_forward_velocity, track_linear_velocity, track_zero_twist_velocity
 
             term = cfg.env.rewards["track_linear_velocity"]
             if term.func is not track_linear_velocity or term.weight != 1.0 or term.params != {
                 "command_name": "twist", "std": 0.5,
             }:
                 raise ValueError("Unexpected upstream linear tracking reward.")
-            term.func = track_fast_forward_velocity
+            term.func = track_fast_forward_velocity if arm == "fast-forward-tracking" else track_zero_twist_velocity
     elif arm == "forward-resume":
         cfg.agent.max_iterations = FORWARD_RESUME_UPDATES
         cfg.agent.save_interval = FORWARD_RESUME_SAVE_INTERVAL
