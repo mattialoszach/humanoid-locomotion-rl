@@ -1,10 +1,9 @@
-"""Build and score an inference-only forward/stop ONNX with explicit zero-twist dispatch."""
+"""Build and score a trained-only forward/stop ONNX with explicit zero-twist dispatch."""
 
 from argparse import ArgumentParser
 from hashlib import sha256
 import json
 from pathlib import Path
-from shutil import copyfile
 
 import numpy as np
 from numpy.typing import NDArray
@@ -31,19 +30,27 @@ GUARD_SWITCH_S = (4.7, 4.9, 5.1)
 COMMAND_START, COMMAND_STOP = OBSERVATION_SLICES["command"]
 
 
-def branch(path: Path, name: str) -> onnx.GraphProto:
-    source = onnx.load(path, load_external_data=False)
+def branch(path: Path, digest: str, name: str) -> onnx.GraphProto:
+    payload = path.read_bytes()
+    if sha256(payload).hexdigest() != digest:
+        raise ValueError(f"Policy SHA-256 mismatch for {path}.")
+    source = onnx.load_model_from_string(payload)
     if (source.ir_version, [(op.domain, op.version) for op in source.opset_import]) != (8, [("", 18)]):
         raise ValueError("Expected the archived IR 8 / opset 18 export.")
     if source.functions or any(tensor.external_data for tensor in source.graph.initializer):
         raise ValueError("Expected a self-contained actor export.")
+    if any(attr.type in (onnx.AttributeProto.GRAPH, onnx.AttributeProto.GRAPHS)
+           for node in source.graph.node for attr in node.attribute):
+        raise ValueError("Use a direct training export, not a composite actor.")
     graph = compose.add_prefix_graph(source.graph, f"{name}/", rename_inputs=False)
     graph.name = name
     del graph.input[:]
     return graph
 
 
-def compose_actor(path: Path, digest: str, metadata: dict[str, str]) -> bytes:
+def compose_actor(
+    moving: tuple[Path, str], zero: tuple[Path, str], metadata: dict[str, str],
+) -> bytes:
     model = helper.make_model(
         helper.make_graph(
             [helper.make_node("Gather", ["obs", "command_indices"], ["twist"], axis=1),
@@ -51,9 +58,9 @@ def compose_actor(path: Path, digest: str, metadata: dict[str, str]) -> bytes:
              helper.make_node("ReduceMax", ["abs_twist"], ["peak_component"], keepdims=0),
              helper.make_node("Equal", ["peak_component", "zero"], ["is_still_command"]),
              helper.make_node("If", ["is_still_command"], ["actions"],
-                              then_branch=branch(DEFAULT_POLICY, "zero_twist"),
-                              else_branch=branch(path, "nonzero_twist"))],
-            "g1-m6-forward-stop-v1",
+                              then_branch=branch(*zero, "zero_twist"),
+                              else_branch=branch(*moving, "nonzero_twist"))],
+            "g1-m6-trained-forward-stop-v1",
             [helper.make_tensor_value_info("obs", TensorProto.FLOAT, [1, 98])],
             [helper.make_tensor_value_info("actions", TensorProto.FLOAT, [1, 29])],
             [helper.make_tensor("command_indices", TensorProto.INT64, [COMMAND_STOP - COMMAND_START],
@@ -62,10 +69,10 @@ def compose_actor(path: Path, digest: str, metadata: dict[str, str]) -> bytes:
         ), ir_version=8, opset_imports=[helper.make_opsetid("", 18)],
     )
     helper.set_model_props(model, {
-        **metadata, "run_path": "g1-m6-forward-stop-v1 (inference only)",
-        "nonzero_twist_source_sha256": digest, "zero_twist_source_sha256": POLICY_SHA256,
-        "dispatch": f"obs[0,{COMMAND_START}:{COMMAND_STOP}] exactly zero selects Unitree; "
-                    "otherwise M5; forward-only evaluation",
+        **metadata, "run_path": "g1-m6-trained-forward-stop-v1 (inference only)",
+        "nonzero_twist_source_sha256": moving[1], "zero_twist_source_sha256": zero[1],
+        "dispatch": f"obs[0,{COMMAND_START}:{COMMAND_STOP}] exactly zero selects the trained zero source; "
+                    "otherwise the trained moving source; forward-only evaluation",
     })
     onnx.checker.check_model(model, full_check=True)
     return model.SerializeToString()
@@ -118,18 +125,24 @@ def main() -> int:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--moving", type=Path, required=True)
     parser.add_argument("--moving-sha256", required=True)
+    parser.add_argument("--zero", type=Path, required=True)
+    parser.add_argument("--zero-sha256", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if POLICY_SHA256 in (args.moving_sha256, args.zero_sha256):
+        parser.error("The pinned Unitree actor is an evaluation reference, not a candidate branch.")
     reference = load_official_actor(DEFAULT_POLICY)
-    moving = load_compatible_actor(args.moving, args.moving_sha256, reference)
-    payload = compose_actor(args.moving, args.moving_sha256, moving.get_modelmeta().custom_metadata_map)
+    moving_source = (args.moving, args.moving_sha256)
+    zero_source = (args.zero, args.zero_sha256)
+    moving = load_compatible_actor(*moving_source, reference)
+    zero = load_compatible_actor(*zero_source, reference)
+    payload = compose_actor(moving_source, zero_source, moving.get_modelmeta().custom_metadata_map)
     digest = sha256(payload).hexdigest()
     args.output.mkdir(parents=True, exist_ok=False)
     policy = args.output / "policy.onnx"
     policy.write_bytes(payload)
-    copyfile("third_party/unitree_rl_mjlab/LICENCE", args.output / "LICENCE")
     actor = load_compatible_actor(policy, digest, reference)
-    audit = BranchAudit(actor, moving, reference)
+    audit = BranchAudit(actor, moving, zero)
     for obs in probe_observations().values():
         audit.probe(obs)
     for index in range(COMMAND_START, COMMAND_STOP):
@@ -149,9 +162,11 @@ def main() -> int:
     guard_path.write_text(json.dumps(held_out, indent=2, allow_nan=False) + "\n")
     passed = all(score["passed"] for score in scores.values()) and held_out["passed"]
     manifest = {
-        "protocol_id": "m6-forward-stop-composite-v1", "unitree_revision": UNITREE_REVISION, "policy_sha256": digest,
+        "protocol_id": "m6-trained-forward-stop-composite-v1", "unitree_revision": UNITREE_REVISION,
+        "policy_sha256": digest,
         "moving": {"policy": str(args.moving), "sha256": args.moving_sha256},
-        "zero": {"policy": str(DEFAULT_POLICY), "sha256": POLICY_SHA256},
+        "zero": {"policy": str(args.zero), "sha256": args.zero_sha256},
+        "evaluation_reference_sha256": POLICY_SHA256,
         "reference_manifest_sha256": sha256((DEFAULT_BUNDLE / "manifest.json").read_bytes()).hexdigest(),
         "bit_exact_branch_observations": audit.counts, "frozen_gates": scores,
         "guard_sha256": sha256(guard_path.read_bytes()).hexdigest(), "passed": passed,

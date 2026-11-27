@@ -87,36 +87,40 @@ On 500 observations from the original M5 walk, the full first-update actors chan
 
 [Ablation script](../experiments/g1_m6_drift.py) · [Checksummed inputs and scored traces](../artifacts/g1-training/m6-zero-branch-v1/drift-checked/diagnosis.json), SHA-256 `521e802c8d1f1d630ab044b58641f389e8de91460f9572df7af61d1f595e918b`.
 
-### Forward-stop fix: November 28, 2026
+### Trained-only forward stop: November 28, 2026
 
-**Hypothesis.** Keep the accepted M5 actions exactly on moving commands and change only the zero-command behavior. The final trained treatment as a zero-only branch improved from 4/9 to 7/9 when paired with M5's moving branch. The two remaining misses were +0.25 m/s at 4.80 s and +0.50 m/s at 5.00 s. Three fixed blends of M5 and that trained branch at zero also did not pass. The pinned Unitree zero branch passed 9/9, so use it without fitting blend weights.
+**Hypothesis.** Keeping M5's moving actions exact and changing only the zero-command policy can improve stops without regressing the gait. The [CPU builder](../experiments/g1_m6_zero_twist.py) packages M5 at nonzero twist and our 6,363-update stop-settling treatment at exactly zero twist. Both branches retain their original normalizers and receive the real previous action. This is one inference export with two of our trained actors, not a single neural network or a new checkpoint. The builder rejects the pinned Unitree actor as a source; Unitree runs independently for comparison only.
 
-The [CPU builder](../experiments/g1_m6_zero_twist.py) exports one explicit two-branch ONNX. The three raw twist components all equal zero → pinned Unitree; otherwise → the unchanged M5 ONNX subgraph. Both branches keep their own original normalization. Input and action interfaces are unchanged. The actor receives the real previous action at the handoff; nothing resets or pauses the simulator. This is an inference-only composite, not a new trained checkpoint or a monolithic learned actor. Only forward and zero commands are qualified.
+**Result.** M4 scores and all nominal pre-stop RMSEs exactly match accepted M5. M5 still passes, including 20/20 original pushes, and the candidate passes both extra walk speeds and 20/20 shifted-heading pushes. Dispatch matches the selected source bit-for-bit on 30,018 observations, including real switch observations, signed zero and tiny nonzero commands. It passes **7/9 nominal stops** (M5 alone and the full treatment each scored 4/9) and **7/9 shifted stops** (+0.375/+0.50/+0.625 m/s at 4.70/4.90/5.10 s). No stop trial falls. Neither stop gate passes.
 
-| Gate | Composite result |
-| --- | --- |
-| M4 walking | Pass; all three trajectories' scored metrics exactly match M5 |
-| M5 standing | Pass; same scores as Unitree, including 20/20 pushes |
-| M6 forward-to-zero | **9/9**; original M5 pre-stop RMSEs unchanged; latest quiet onset 1.10 s |
-| Existing guard | Both extra walk speeds and 20/20 shifted-heading pushes pass |
-| New shifted-stop guard | **9/9**; +0.375/+0.50/+0.625 m/s at 4.70/4.90/5.10 s, same limits; latest quiet onset 1.32 s |
+| Miss (m/s → zero) | Quiet onset after switch (limit 2 s) | Peak final-window planar speed (limit <0.10 m/s) |
+| --- | --- | --- |
+| +0.25 at 4.80 s, nominal | 3.12 s | 0.0977 m/s |
+| +0.50 at 5.00 s, nominal | No full quiet window | 0.1061 m/s |
+| +0.375 at 4.70 s, shifted | No full quiet window | 0.1013 m/s |
+| +0.50 at 4.90 s, shifted | No full quiet window | 0.1157 m/s |
 
-The export matched the selected branch bit-for-bit on 30,018 sampled observations, including actual switch observations, signed zero and tiny nonzero commands. The [matched replay](../artifacts/g1-training/m6-zero-branch-v1/matched-stop-025.mp4) ([provenance](../artifacts/g1-training/m6-zero-branch-v1/matched-stop-025.json)) shows +0.25 m/s to zero at 4.80 s over 10 s. M5 missed that trial; the composite started its quiet window 0.84 s after the switch. The [scored manifest](../artifacts/g1-training/m6-zero-branch-v1/composite/manifest.json) records the source policies, output checksum, and every report hash. Generated artifacts stay out of Git.
+**Diagnosis.** Matched traces reproduce each miss with the same state and previous action at the handoff. All four have planar-speed violations after 2 s and no late yaw violations. At +0.50 m/s, M5 already passes at both 4.90 and 5.00 s. The trained zero branch shortens the longest quiet stretches there to 0.44 and 0.52 s and still exceeds the speed limit 4.68 and 4.48 s after the switch. This is recurring motion after braking, not just a late first step. The slow nominal stop does eventually settle; across switch times, one standing controller is not equally reliable on every incoming state. The traces localize the gap to post-switch behavior; they do not establish which training change will fix it. Do not route by the failing speeds or timestamps or relax the gate.
 
-From the repository root, with the pinned assets and archived M5 export available:
+[Scored manifest](../artifacts/g1-training/m6-zero-branch-v1/trained-only/manifest.json) · [50 Hz motion traces](../artifacts/g1-training/m6-zero-branch-v1/trained-only/diagnosis.json), SHA-256 `ca1104ed8ea9486d0b8a34475cd932d933db026c1b24c79c7def3e2b9a358d31` · Matched 10 s replays: [+0.25 at 4.80 s](../artifacts/g1-training/m6-zero-branch-v1/trained-only/matched-stop-025-480.mp4) ([provenance](../artifacts/g1-training/m6-zero-branch-v1/trained-only/matched-stop-025-480.json)), [+0.50 at 5.00 s](../artifacts/g1-training/m6-zero-branch-v1/trained-only/matched-stop-050-500.mp4) ([provenance](../artifacts/g1-training/m6-zero-branch-v1/trained-only/matched-stop-050-500.json)).
+
+**Diagnostic only.** An [archived hybrid](../artifacts/g1-training/m6-zero-branch-v1/composite/manifest.json) with M5 at nonzero commands and the pinned Unitree actor at zero scored 9/9 nominal and 9/9 shifted. It shows the same moving gait can lead to a passing stop with a different zero policy, not that our actor learned the behavior. It does not count toward M6 acceptance. Three fixed blends of our own two actors at zero also failed the nominal gate.
+
+Reproduce the trained-only export and score from the repository root with the pinned assets and archived exports. The builder writes all reports and exits 1 because the stop gates fail:
 
 ```sh
 base=artifacts/g1-training/m5-fast-forward-v1/cpu-eval/fast-forward-control/policy-6288.onnx
+zero=artifacts/g1-training/m6-stop-settling-v1/transfer/stop-settling/policy.onnx
 uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_zero_twist.py \
   --moving "$base" --moving-sha256 6cbffc0cb64ec68918966eb9c0c1494e6c45356f270e1ca2e9a0e9aec21e186b \
-  --output artifacts/g1-training/m6-zero-branch-v1/rebuild
-uv run --locked --extra policy humanoid policy-stop-eval \
-  --candidate artifacts/g1-training/m6-zero-branch-v1/rebuild/policy.onnx \
-  --candidate-sha256 e6cc2b006a95b2d5df8377f2f104fb0d720a5971b6f3c0203c7ff0be9b512fe7
+  --zero "$zero" --zero-sha256 83a7dc60b88d290559a0a456df9a70ee5c40afb6e33a3599a422a84a129a9cb5 \
+  --output artifacts/g1-training/m6-zero-branch-v1/rebuild-trained
 ```
+
+Expected export SHA-256: `b94e427124ac35f59a22a2861cb9b4e12c45c7a2db2947df33e067bae57db84b`.
 
 ### Plan for the remaining M6 commands
 
-1. **Freeze forward as a regression gate.** Keep the qualified export and fixture hashes. Require all gates above and exact moving actions before replacing this forward/zero actor. Next add a held-out forward → zero → forward trial without resetting at either handoff to check restart timing.
+1. **Finish trained forward stops first.** Keep M5 moving actions frozen and train only our zero branch on more varied entries from sustained motion. [CPU preflight and training plan](runpod.md#m6-transition-exposure-plan). Require exact moving actions, the frozen M4/M5 gates, both existing walking/standing guards and 9/9 on both stop suites. Then add a held-out forward → zero → forward trial without resetting at either handoff.
 2. **Extend on CPU, one axis at a time.** Freeze matched active and stop windows for reverse −0.25 m/s, lateral ±0.25 m/s and turning ±0.50 rad/s. Score the pinned Unitree policy first, then any proposed moving branch. Check signed pelvis-axis velocity or yaw tracking during the active window, upright completion, and the same final quiet thresholds after zero. Do not use M5 for these unqualified commands by default. Keep the same resolved scene, observation order and phase/action history.
-3. **Accept one export only after cross-mode regression.** Require all previous gates, all new nominal transition gates, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. If a trained-only deliverable is required or the CPU baseline exposes a specific failed mode, isolate that branch and train on measured moving-to-zero transitions rather than updating the working gait. Preflight on CPU, and request GPU approval only for that measured gap.
+3. **Accept one trained-only export after cross-mode regression.** Require all previous gates, all new nominal transition gates, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. Unitree stays a separate benchmark.
