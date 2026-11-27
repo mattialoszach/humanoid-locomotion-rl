@@ -277,6 +277,16 @@ The remote bundle is under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v5
 
 Local validation verified the intended runtime config delta, finite training scalars and checkpoint state, matching optimizer and normalizer advances, and final counter 154,944 for both arms. Seven exposure saves passed standing; none of the 18 saves passed both gates. [Scored pilot results](standing.md#paired-standing-exposure-results)
 
+### Proposed M5 fast-forward tracking pilot
+
+The [CPU checkpoint interpolation](standing.md#cpu-checkpoint-interpolation) did not find a joint pass and needs no GPU follow-up of its own. It identified sustained underspeed at +0.75 m/s rather than higher speed variation. The next hypothesis is that a stronger forward tracking signal at the high end of the existing command distribution can correct that bias without sacrificing quiet standing.
+
+- Resume both arms from the verified standing-exposure `model_6275.pt` at 6,282 cumulative updates, with the same optimizer state and restored adaptive rate. Keep seed 42, 512 worlds, 24-step rollouts, 20% zero commands, and the existing +0.20–0.80 m/s moving range with no lateral or yaw command. The control continues unchanged.
+- In the treatment, replace only the upstream `track_linear_velocity` reward function through the task config. Inside its existing squared error, multiply the forward component by `1 + clip((command_x - 0.50) / 0.25, 0, 1)`. This leaves the reward unchanged at zero and through +0.50 m/s and doubles the forward-error coefficient at +0.75 m/s. Leave lateral and vertical error terms, overall reward weight, observation and action contracts, physics and PPO untouched. The change is a hypothesis, not a guarantee that standing survives shared-weight updates.
+- Before asking for GPU approval, resolve and diff both configs on CPU, verify equal rewards through +0.50 m/s and on perfect tracking, and check the expected forward-only delta above +0.50 m/s at matched states. Propose 75 updates per arm with at most 10 updates between saved checkpoints and a final save. Score matched saves with both frozen gates; re-run the gates and the additional commands and push headings from the interpolation protocol on any joint pass. Report fast-walk bias separately from RMSE. If neither passes, stop and diagnose the first failed metric rather than extending the run.
+
+This pilot is proposed, not implemented or approved. Keep the Pod off until the local preflight is ready and the user separately approves starting the run.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.
