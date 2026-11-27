@@ -18,8 +18,10 @@ if TYPE_CHECKING:
 
 Arm = Literal[
     "control", "delayed", "delayed-extension", "forward-focus", "forward-resume", "standing-control", "standing-exposure",
+    "fast-forward-control", "fast-forward-tracking",
 ]
 STANDING_ARMS = ("standing-control", "standing-exposure")
+FAST_FORWARD_ARMS = ("fast-forward-control", "fast-forward-tracking")
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
 PARENT_ITERATION = 4900
 PARENT_COUNTER = 117_648
@@ -30,6 +32,8 @@ FORWARD_RESUME_UPDATES = 300
 FORWARD_RESUME_SAVE_INTERVAL = 25
 FORWARD_RANGE_MPS = (0.20, 0.80)
 STANDING_UPDATES = 200
+FAST_FORWARD_UPDATES = 75
+FAST_FORWARD_SAVE_INTERVAL = 10
 STANDING_CONTROL_FRACTION = 0.05
 STANDING_EXPOSURE_FRACTION = 0.20
 WORLDS = 512
@@ -70,9 +74,17 @@ STANDING_PARENT = ParentCheckpoint(
     counter=150_144,
     sha256="723601ee44d3707ebe890778d6db1c82ad13481c3384a663c86f4186364f29e3",
 )
+FAST_FORWARD_PARENT = ParentCheckpoint(
+    run="2026-11-27_14-28-05_g1-m5-standing-exposure",
+    iteration=6275,
+    counter=150_768,
+    sha256="84fa239b45e1e3a74c4f68a5050b5e47606aeb54726824ac2908959ef26b907e",
+)
 
 
 def checkpoint_for(arm: Arm) -> ParentCheckpoint:
+    if arm in FAST_FORWARD_ARMS:
+        return FAST_FORWARD_PARENT
     if arm in STANDING_ARMS:
         return STANDING_PARENT
     if arm == "forward-resume":
@@ -95,7 +107,7 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
     twist = cfg.env.commands["twist"]
     ranges = twist.ranges
-    if arm in ("forward-focus", "forward-resume", *STANDING_ARMS):
+    if arm in ("forward-focus", "forward-resume", *STANDING_ARMS, *FAST_FORWARD_ARMS):
         del cfg.env.curriculum["command_vel"]
         twist.heading_command = False
         ranges.heading = None
@@ -111,13 +123,26 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
     cfg.env.scene.num_envs = WORLDS
     cfg.env.seed = cfg.agent.seed = SEED
-    if arm in STANDING_ARMS:
+    if arm in (*STANDING_ARMS, *FAST_FORWARD_ARMS):
         if twist.rel_standing_envs != STANDING_CONTROL_FRACTION:
             raise ValueError("Unexpected upstream standing sampling fraction.")
-        if arm == "standing-exposure":
+        if arm == "standing-exposure" or arm in FAST_FORWARD_ARMS:
             twist.rel_standing_envs = STANDING_EXPOSURE_FRACTION
-        cfg.agent.max_iterations = STANDING_UPDATES
-        cfg.agent.save_interval = FORWARD_RESUME_SAVE_INTERVAL
+        if arm in FAST_FORWARD_ARMS:
+            cfg.agent.max_iterations = FAST_FORWARD_UPDATES
+            cfg.agent.save_interval = FAST_FORWARD_SAVE_INTERVAL
+        else:
+            cfg.agent.max_iterations = STANDING_UPDATES
+            cfg.agent.save_interval = FORWARD_RESUME_SAVE_INTERVAL
+        if arm == "fast-forward-tracking":
+            from g1_tracking_reward import track_fast_forward_velocity, track_linear_velocity
+
+            term = cfg.env.rewards["track_linear_velocity"]
+            if term.func is not track_linear_velocity or term.weight != 1.0 or term.params != {
+                "command_name": "twist", "std": 0.5,
+            }:
+                raise ValueError("Unexpected upstream linear tracking reward.")
+            term.func = track_fast_forward_velocity
     elif arm == "forward-resume":
         cfg.agent.max_iterations = FORWARD_RESUME_UPDATES
         cfg.agent.save_interval = FORWARD_RESUME_SAVE_INTERVAL
@@ -145,7 +170,9 @@ def register_resume_task(cfg: TrainConfig) -> str:
             strict: bool = True,
             map_location: str | None = None,
         ) -> dict:
-            infos = super().load(path, load_cfg=load_cfg, strict=strict, map_location=map_location)
+            infos = super().load(
+                path, load_cfg=load_cfg, strict=strict, map_location=self.device if map_location is None else map_location,
+            )
             optimizer_loaded = load_cfg is None or load_cfg.get("optimizer")
             if optimizer_loaded and self.alg.schedule == "adaptive" and self.alg.desired_kl is not None:
                 (group,) = self.alg.optimizer.param_groups
@@ -164,6 +191,27 @@ def register_resume_task(cfg: TrainConfig) -> str:
     return task_id
 
 
+def require_unitree_checkout() -> None:
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    status = subprocess.check_output(["git", "status", "--porcelain", "-z", "-uall"], text=True)
+    if revision != UNITREE_REV or not clean_checkout(status):
+        raise ValueError("Run from the clean, pinned Unitree checkout.")
+    sys.path.insert(0, str(Path.cwd()))
+
+
+def load_parent_state(path: Path, parent: ParentCheckpoint) -> dict:
+    import torch
+
+    with path.open("rb") as stream:
+        if sha256(stream.read()).hexdigest() != parent.sha256:
+            raise ValueError("Parent checkpoint checksum mismatch.")
+        stream.seek(0)
+        state = torch.load(stream, map_location="cpu", weights_only=True)
+    if state["iter"] != parent.iteration or state["infos"]["env_state"]["common_step_counter"] != parent.counter:
+        raise ValueError("Parent iteration or curriculum counter mismatch.")
+    return state
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=get_args(Arm))
@@ -173,11 +221,7 @@ def main() -> None:
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", args.run_name):
         parser.error("run name must contain only letters, digits, underscores or hyphens")
 
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    status = subprocess.check_output(["git", "status", "--porcelain", "-z", "-uall"], text=True)
-    if revision != UNITREE_REV or not clean_checkout(status):
-        raise ValueError("Run from the clean, pinned Unitree checkout.")
-    sys.path.insert(0, str(Path.cwd()))
+    require_unitree_checkout()
 
     import mjlab.tasks
     import src.tasks
@@ -203,13 +247,7 @@ def main() -> None:
         raise ValueError(f"Run name already exists: {args.run_name}")
     parent = checkpoint_for(args.arm)
     path = log_root / parent.run / f"model_{parent.iteration}.pt"
-    with path.open("rb") as stream:
-        if sha256(stream.read()).hexdigest() != parent.sha256:
-            raise ValueError("Parent checkpoint checksum mismatch.")
-        stream.seek(0)
-        state = torch.load(stream, map_location="cpu", weights_only=True)
-    if state["iter"] != parent.iteration or state["infos"]["env_state"]["common_step_counter"] != parent.counter:
-        raise ValueError("Parent iteration or curriculum counter mismatch.")
+    load_parent_state(path, parent)
     launch_training(register_resume_task(cfg), cfg)
 
 

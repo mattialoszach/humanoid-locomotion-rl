@@ -277,15 +277,28 @@ The remote bundle is under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v5
 
 Local validation verified the intended runtime config delta, finite training scalars and checkpoint state, matching optimizer and normalizer advances, and final counter 154,944 for both arms. Seven exposure saves passed standing; none of the 18 saves passed both gates. [Scored pilot results](standing.md#paired-standing-exposure-results)
 
-### Proposed M5 fast-forward tracking pilot
+### M5 fast-forward tracking pilot
 
 The [CPU checkpoint interpolation](standing.md#cpu-checkpoint-interpolation) did not find a joint pass and needs no GPU follow-up of its own. It identified sustained underspeed at +0.75 m/s rather than higher speed variation. The next hypothesis is that a stronger forward tracking signal at the high end of the existing command distribution can correct that bias without sacrificing quiet standing.
 
 - Resume both arms from the verified standing-exposure `model_6275.pt` at 6,282 cumulative updates, with the same optimizer state and restored adaptive rate. Keep seed 42, 512 worlds, 24-step rollouts, 20% zero commands, and the existing +0.20–0.80 m/s moving range with no lateral or yaw command. The control continues unchanged.
 - In the treatment, replace only the upstream `track_linear_velocity` reward function through the task config. Inside its existing squared error, multiply the forward component by `1 + clip((command_x - 0.50) / 0.25, 0, 1)`. This leaves the reward unchanged at zero and through +0.50 m/s and doubles the forward-error coefficient at +0.75 m/s. Leave lateral and vertical error terms, overall reward weight, observation and action contracts, physics and PPO untouched. The change is a hypothesis, not a guarantee that standing survives shared-weight updates.
-- Before asking for GPU approval, resolve and diff both configs on CPU, verify equal rewards through +0.50 m/s and on perfect tracking, and check the expected forward-only delta above +0.50 m/s at matched states. Propose 75 updates per arm with at most 10 updates between saved checkpoints and a final save. Score matched saves with both frozen gates; re-run the gates and the additional commands and push headings from the interpolation protocol on any joint pass. Report fast-walk bias separately from RMSE. If neither passes, stop and diagnose the first failed metric rather than extending the run.
+- Run 75 updates per arm. The pinned runner counts from the loaded iteration, so expect saves at iterations 6280, 6290, 6300, 6310, 6320, 6330, 6340 and 6349 and final environment counter 152,568. Score all matched saves with both frozen gates; re-run the gates and the additional commands and push headings from the interpolation protocol on any joint pass. Report fast-walk bias separately from RMSE. If neither passes, stop and diagnose the first failed metric rather than extending the run.
 
-This pilot is proposed, not implemented or approved. Keep the Pod off until the local preflight is ready and the user separately approves starting the run.
+**CPU validation.** The control environment is byte-identical to the archived 20% environment. The treatment differs from the control only in the linear tracking callable and agent run name. Ten matched-state reward cases verified exact equality through +0.50 m/s and with zero forward error (including isolated lateral or vertical error); at +0.75 m/s with 0.10 m/s underspeed the reward decreased from 0.951610 to 0.914297. The checked parent has SHA-256 `84fa239b45e1e3a74c4f68a5050b5e47606aeb54726824ac2908959ef26b907e` and a saved adaptive rate of `3.375e-5`. A single one-world CPU update restored that rate, advanced the environment counter from 150,768 to 150,792 and Adam from 125,640 to 125,660, and saved a valid 98-to-29 ONNX export. The CPU smoke verifies wiring and resume, not training quality or CUDA.
+
+From the local pinned Unitree checkout, with `root` pointing to this repo and `out` to a fresh directory under `artifacts/`:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 WANDB_MODE=disabled uv run --offline --no-project --python 3.12 \
+  --with-requirements "$root/remote/requirements-reference-macos.txt" --with onnx==1.23.2 \
+  python "$root/remote/check_g1_fast_forward.py" \
+  "$root/artifacts/g1-training/m5-standing-v1/transfer/standing-exposure/model_6275.pt" "$out"
+```
+
+The [local launch bundle](../artifacts/g1-training/m5-fast-forward-v1/launch.tar.gz) (SHA-256 `929383c7c40a640848204b7bae954a7af5c46d4ff94cb8919f6b2e898f1f1139`) includes the [launcher](../artifacts/g1-training/m5-fast-forward-v1/run_pilot.sh) and [four resolved config checksums](../artifacts/g1-training/m5-fast-forward-v1/planned.SHA256SUMS). The launcher checks the previous pilot's pinned environment and resolves both arms with CUDA hidden before the CUDA smoke. The separate `--train` mode requires explicit GPU approval; `--preflight` does not launch a GPU job. Keep runtime YAML, optimizer/counter and finite TensorBoard checks, checkpoint/export parity, and archive verification from the paired standing pilot.
+
+**Pod staging: November 27, 2026.** The bundle is staged under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v56qi7vqtj6n/m5-fast-forward-v1/`. The running Pod had one idle RTX PRO 4500 Blackwell. The [CPU-only Linux preflight](../artifacts/g1-training/m5-fast-forward-v1/linux-preflight.log) verified the parent, matched the previous dependency freeze, and reproduced all four config hashes. No CUDA smoke or GPU training was launched. Await explicit approval for `bash run_pilot.sh --train` from the staged directory.
 
 ## Artifacts and observability
 
