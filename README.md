@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-**Status.** The bundled Unitree actor walks in native MuJoCo. M4 remains open. The strongest save from the [forward-focused run](docs/official-baseline.md#forward-focused-training-result) passed two of the three trials and missed only the forward-speed limit at +0.75 m/s. Policy playback uses the resolved flat task in a scene separate from the raw preview.
+**Status.** M4 passed. The 6,256-update checkpoint passed all three nominal forward trials in native MuJoCo after resuming with the saved adaptive learning rate. Policy playback uses the resolved flat task in a scene separate from the raw preview. [M4 scores and artifacts](docs/official-baseline.md#adaptive-resume-m4-result)
 
 ## Local quickstart
 
@@ -60,7 +60,7 @@ With the same policy and reference bundle, run the headless CPU comparison suite
 uv run --locked --extra policy humanoid policy-eval
 ```
 
-This reports falls, forward-speed RMSE and sideways drift for three 10-second walks. Add `--candidate PATH --candidate-sha256 SHA256` to test a verified ONNX export of the unchanged upstream task on the same walks. See the [protocol, margins and measured reference](docs/official-baseline.md#m4-forward-comparison).
+This reports falls, forward-speed RMSE and sideways drift for three 10-second walks. Add `--candidate PATH --candidate-sha256 SHA256` to test a verified ONNX export against the Unitree actor on the same walks. See the [protocol, margins and measured reference](docs/official-baseline.md#m4-forward-comparison).
 
 ## Project notes
 

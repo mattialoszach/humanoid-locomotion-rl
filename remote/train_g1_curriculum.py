@@ -16,13 +16,15 @@ from profile_g1 import SEED, STEPS, TASK, UNITREE_REV, clean_checkout
 if TYPE_CHECKING:
     from scripts.train import TrainConfig
 
-Arm = Literal["control", "delayed", "delayed-extension", "forward-focus"]
+Arm = Literal["control", "delayed", "delayed-extension", "forward-focus", "forward-resume"]
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
 PARENT_ITERATION = 4900
 PARENT_COUNTER = 117_648
 PARENT_SHA256 = "71049fcc7aaab1c3aaa33c257c892e1514b992e29fe982a5d23068bf5d04e16e"
 UPDATES = 300
 FORWARD_UPDATES = 1_200
+FORWARD_RESUME_UPDATES = 300
+FORWARD_RESUME_SAVE_INTERVAL = 25
 FORWARD_RANGE_MPS = (0.20, 0.80)
 WORLDS = 512
 EXPANSION_COUNTER = 120_000
@@ -50,9 +52,17 @@ FORWARD_PARENT = ParentCheckpoint(
     counter=124_896,
     sha256="ef235bb42bf46c8fffbeeb64558eabe6452713ac096d984436bdbdcd2e3ce222",
 )
+FORWARD_RESUME_PARENT = ParentCheckpoint(
+    run="2026-11-26_17-46-03_g1-m4-forward-focus",
+    iteration=6200,
+    counter=148_920,
+    sha256="7f187d8af71b5556437c734bba5a031edb19f08d61c63fd8b1299f6ad5bc239e",
+)
 
 
 def checkpoint_for(arm: Arm) -> ParentCheckpoint:
+    if arm == "forward-resume":
+        return FORWARD_RESUME_PARENT
     if arm == "forward-focus":
         return FORWARD_PARENT
     if arm == "delayed-extension":
@@ -71,7 +81,7 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
     twist = cfg.env.commands["twist"]
     ranges = twist.ranges
-    if arm == "forward-focus":
+    if arm in ("forward-focus", "forward-resume"):
         del cfg.env.curriculum["command_vel"]
         twist.heading_command = False
         ranges.heading = None
@@ -87,7 +97,13 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
     cfg.env.scene.num_envs = WORLDS
     cfg.env.seed = cfg.agent.seed = SEED
-    cfg.agent.max_iterations = FORWARD_UPDATES if arm == "forward-focus" else UPDATES
+    if arm == "forward-resume":
+        cfg.agent.max_iterations = FORWARD_RESUME_UPDATES
+        cfg.agent.save_interval = FORWARD_RESUME_SAVE_INTERVAL
+    elif arm == "forward-focus":
+        cfg.agent.max_iterations = FORWARD_UPDATES
+    else:
+        cfg.agent.max_iterations = UPDATES
     cfg.agent.logger = "tensorboard"
     cfg.agent.run_name = run_name
     cfg.agent.resume = True
@@ -129,7 +145,7 @@ def register_resume_task(cfg: TrainConfig) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arm", choices=("control", "delayed", "delayed-extension", "forward-focus"))
+    parser.add_argument("arm", choices=("control", "delayed", "delayed-extension", "forward-focus", "forward-resume"))
     parser.add_argument("run_name")
     parser.add_argument("--resolve-only", type=Path, metavar="CONFIG_DIR")
     args = parser.parse_args()

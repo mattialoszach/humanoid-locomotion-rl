@@ -14,6 +14,8 @@ The [delayed extension](official-baseline.md#delayed-curriculum-extension) also 
 
 The [forward-focused training run](official-baseline.md#forward-focused-training-result) sampled straight-ahead commands in the training environment. Native scoring used the resolved nominal scene and measured forward velocity along the pelvis axis that defines the forward command.
 
+The adaptive-rate continuation used that training configuration and restored the parent checkpoint's saved rate. Its export passed against the same nominal scene, free-pelvis reset, observation order and position actuator mapping. [M4 results](official-baseline.md#adaptive-resume-m4-result)
+
 | Quantity | Local `scene_g1.xml` | Raw training `g1.xml` | Resolved `Unitree-G1-Flat` |
 | --- | --- | --- | --- |
 | `nq`, `nv` | 36, 35 | 36, 35 | 36, 35 |

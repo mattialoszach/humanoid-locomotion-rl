@@ -205,9 +205,31 @@ The [M4 launcher](../remote/train_g1_curriculum.py) restores the adaptive contro
 
 The launcher uses MJLab's task registry to select a Unitree runner subclass with this load hook. The hook logs the restored rate. The resolved configuration still records the configured startup default. The historical runs above used the original upstream resume behavior.
 
-**CPU check (November 27, 2026).** Ran the upstream training entry point for one 24-step rollout and one PPO update on one world, using CPU-mapped copies of the checksummed 5,204- and 6,205-update checkpoints. The original runner applied `1e-3` on its first Adam step in both cases. The fixed runner applied the saved `2.25e-5` and `1e-5`, respectively. Both fixed runs still adjusted the rate up and down within the update. The counters advanced by 24, optimizer steps advanced by 20, and both ONNX exports validated. The CPU check establishes the startup behavior. GPU training and the effect on M4 scores remain untested with the fix.
+**CPU check (November 27, 2026).** Ran the upstream training entry point for one 24-step rollout and one PPO update on one world, using CPU-mapped copies of the checksummed 5,204- and 6,205-update checkpoints. The original runner applied `1e-3` on its first Adam step in both cases. The fixed runner applied the saved `2.25e-5` and `1e-5`, respectively. Both fixed runs still adjusted the rate up and down within the update. The counters advanced by 24, optimizer steps advanced by 20, and both ONNX exports validated.
 
 The local regression trace and command script are under `artifacts/g1-training/resume-lr-fix-cpu/`. The observed optimizer step rates are in `verified-runs/results.json` (SHA-256 `b09e76eff7e16ea39243e9f4ac9a83a0841bb14a0534a0f3f5f2b1e5a974a084`).
+
+### M4 continuation with the restored rate
+
+We tested whether continuing the closest checkpoint with its saved adaptive rate could close the +0.75 m/s tracking gap while meeting the drift limits at all three speeds. The `forward-resume` mode resumes the checksummed 6,205-update `model_6200.pt` at shared counter 148,920 and saved optimizer rate `1e-5`. It keeps the resolved forward-focused environment, 512 worlds, seed 42 and PPO settings. It caps training at 300 additional updates and saves every 25 updates plus the final update so the native gate can catch progress between the original 100-update saves. [M4 launcher](../remote/train_g1_curriculum.py)
+
+Score each completed save with the frozen M4 gate. Repeat the full gate on any passing export and preserve its checkpoint, actor and report together. The final counter at the cap is 156,120 (6,505 cumulative updates). An early stop preserves the verified save even if training takes more steps during its evaluation. [Evaluation protocol](official-baseline.md#m4-forward-comparison)
+
+The November 27, 2026 run `g1-m4-adaptive-resume-6205` ran on the existing RTX PRO 4500 Blackwell Pod with the pinned Linux lock and Unitree checkout. CUDA passed the one-world task smoke. The initial validation compared a planned config with a runtime dump and stopped before training. Comparing each config at the corresponding stage verified that the training environment was identical and the only agent config changes were the run name, resume selectors, update cap and save interval. The trainer logged the restored `1e-5` rate.
+
+The first passing save was `model_6250.pt` at 6,256 total updates. Training stopped after 2 min 29 s of wall time, including startup and the wait for the passing export to be scored. Validation confirmed counter 150,144, the expected Adam and observation-normalizer advances, finite training scalars, and ONNX validity. The copied archive passed its archive and per-file checksums. A CLI rerun on the archived ONNX reproduced the passing report byte for byte. [M4 results](official-baseline.md#adaptive-resume-m4-result)
+
+The remote bundle is under `/workspace/humanoid-locomotion-rl/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/`. Its local copy is in `artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/` alongside the CPU sweep and replay metadata.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `result.tar.gz` | `252e5b34bcfef79947dbc4c1b2b3fabf4c64aad64b30ea60ae5518ac8a36c290` |
+| `transfer/model_6250.pt` | `723601ee44d3707ebe890778d6db1c82ad13481c3384a663c86f4186364f29e3` |
+| `transfer/policy.onnx` | `fefb76dbcf341a98bd3445e2ae9397f1a83e8d93e8ed0ed5d3d45a1873149ad7` |
+| `transfer/acceptance.json` | `5460bbb9305db091969ef0bbaf9e69bf75df2e61b55e21226b8ad98baef068e5` |
+| `cpu-eval/manifest.json` | `68a63890f888eaea7e9c6747bec1cd2b539295d19fb83af5a33c70b12bb634fa` |
+
+The 10-second replays compare each resumed save with the 6,205-update parent and the Unitree actor on the nominal scene at +0.75 m/s. Each MP4 has a matching GIF and a JSON record of the checkpoint's export, command and clip hashes. [Passing save](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/previews/m4-adaptive-6256-75.mp4) · [First resumed save](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/previews/m4-adaptive-6206-75.mp4)
 
 ## Artifacts and observability
 

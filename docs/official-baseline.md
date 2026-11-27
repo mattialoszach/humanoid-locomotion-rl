@@ -216,4 +216,18 @@ The approved [forward-focused run](runpod.md#m4-forward-focused-run) resumed the
 | 6,404 | 153,696 | 0.0400 / 0.0874 / 0.1348 | 0.2236 / 0.2159 / 0.4010 | 1/3 |
 | M4 allowance | | 0.0813 / 0.0837 / 0.0792 | 0.6307 / 0.3399 / 0.4818 | 3/3 required |
 
-The best save was at 6,205 updates. It met all three drift limits and missed only the +0.75 m/s forward RMSE allowance by 0.0116 m/s. The identical CPU rerun reproduced all scores. Mean forward speed in that trial was 0.6644 m/s after warmup, with 0.2087 m peak sideways drift. The 6,105-update save had met all three forward error limits, with drift misses at the two faster speeds. **M4 remains open.** The speed and drift results apply to this seed and these nominal commands.
+The best save was at 6,205 updates. It met all three drift limits and missed only the +0.75 m/s forward RMSE allowance by 0.0116 m/s. The identical CPU rerun reproduced all scores. Mean forward speed in that trial was 0.6644 m/s after warmup, with 0.2087 m peak sideways drift. The 6,105-update save had met all three forward error limits, with drift misses at the two faster speeds. The speed and drift results apply to this seed and these nominal commands.
+
+### Adaptive-resume M4 result
+
+**M4 passed on November 27, 2026.** Training resumed from the 6,205-update checkpoint at `1e-5` and reached the first passing save after 51 additional updates. The first two saves, at 6,206 and 6,231 cumulative updates, passed two and one trials respectively. At 6,256 updates, both actors completed all three 10-second walks without a fall. The candidate met every forward-error and peak-drift allowance on two runs of the frozen gate. [Training run](runpod.md#m4-continuation-with-the-restored-rate)
+
+| Forward command (m/s) | Candidate RMSE (m/s) | RMSE limit (m/s) | Candidate peak drift (m) | Drift limit (m) |
+| ---: | ---: | ---: | ---: | ---: |
+| +0.25 | 0.01840 | 0.08135 | 0.33357 | 0.63072 |
+| +0.50 | 0.05168 | 0.08368 | 0.25307 | 0.33994 |
+| +0.75 | 0.07866 | 0.07923 | 0.46151 | 0.48183 |
+
+At +0.75 m/s, RMSE improved by 0.0122 m/s from the parent and cleared the limit by 0.00057 m/s. This pass covers one seed, three fixed forward commands and the nominal flat scene. Mixed commands, standing, pushes and robustness remain separate evaluations.
+
+The accepted save is `model_6250.pt` at counter 150,144. Its export differed from the checkpoint actor by at most `1.55e-6` on the action probes. [Full comparison report](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/cpu-eval/native-6256.json) · [Matched +0.75 m/s replay](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/previews/m4-adaptive-6256-75.mp4)
