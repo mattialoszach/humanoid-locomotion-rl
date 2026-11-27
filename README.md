@@ -2,13 +2,13 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-The final trained policy met the speed and sideways drift limits in all three MuJoCo walking tests, with forward commands of +0.25, +0.50 and +0.75 m/s. [Walking test results](docs/official-baseline.md#adaptive-resume-m4-result)
+The accepted flat-ground policy met the tracking and sideways drift limits at +0.25, +0.50 and +0.75 m/s, stood quietly for 60 s, and passed all 20 original and 20 shifted-heading push trials. These fixed-command tests do not yet cover walk-to-stop transitions. [M5 results and CPU evaluation commands](docs/standing.md#fast-forward-pilot-and-m5-acceptance)
 
 ## Training progress
 
 ![Nine stages of G1 training, from early falls to forward walking, alongside the original Unitree policy](docs/media/g1-learning-progress.gif)
 
-Nine training snapshots, from the first update to the final policy at 6,256 updates, run alongside the original Unitree policy. Each gets the same +0.75 m/s forward command for up to 10 seconds. A panel freezes if the robot loses balance. The final trained policy is at the bottom center, with the original Unitree policy to its right. [Checkpoint sources and scores](docs/official-baseline.md#learning-progress-replay)
+Nine training snapshots, from the first update to the M4 walking baseline at 6,256 updates, run alongside the original Unitree policy. Each gets the same +0.75 m/s forward command for up to 10 seconds. A panel freezes if the robot loses balance. The M4 walking baseline is at the bottom center, with the original Unitree policy to its right. [Checkpoint sources and scores](docs/official-baseline.md#learning-progress-replay)
 
 ## Local quickstart
 
@@ -56,7 +56,7 @@ If `artifacts/g1-reference/nominal-v1/` is missing, follow the [reference captur
 uv run --locked --extra policy mjpython -m humanoid_learning policy-run --viewer --seconds 10 --forward-mps 0.75
 ```
 
-Open the final trained policy at +0.75 m/s with its recorded ONNX checksum.
+Open the M4 walking baseline from the training GIF at +0.75 m/s with its recorded ONNX checksum. To score the newer M5 policy, use the [M5 evaluation commands](docs/standing.md#fast-forward-pilot-and-m5-acceptance).
 
 ```sh
 trained_policy=artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/transfer/policy.onnx

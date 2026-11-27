@@ -55,7 +55,7 @@ On November 27, 2026, the [approved pilot](runpod.md#m5-pilot-run-november-27-20
 
 The first standing pass came from the 20% `model_6275.pt` after 26 additional updates (6,282 cumulative). It stood for 60 s, passed all four reset tilts and all 20 pushes, and met every M4 limit except +0.75 m/s forward RMSE: **0.1090 m/s vs. the 0.0792 m/s allowance**. Its three peak lateral drifts were 0.2692, 0.2758 and 0.2434 m, all within the M4 limits. The final exposure save still passed standing at 18/20 pushes, but missed both speed and drift at +0.75 m/s. Independent CLI runs reproduced the early exposure and both final reports byte-for-byte.
 
-**Decision.** More standing exposure helped in this matched pilot, but neither arm yielded a single actor that preserves M4 walking and passes M5 standing. **M5 remains open.** Keep `model_6250.pt` as the accepted walking checkpoint and preserve the 6,282-update exposure actor as a standing reference. The comparison covers one seed and parent and does not isolate which part of PPO continuation caused the walking regression; the 5% control also lost M4.
+**Decision at this stage.** More standing exposure helped in this matched pilot, but neither arm yielded a single actor that preserves M4 walking and passes M5 standing. Preserve `model_6250.pt` as the M4 walking baseline and the 6,282-update exposure actor as a standing reference. The comparison covers one seed and parent and does not isolate which part of PPO continuation caused the walking regression; the 5% control also lost M4.
 
 [5% score manifest](../artifacts/g1-training/m5-standing-v1/pilot-cpu-eval/standing-control/manifest.json) (SHA-256 `d0035896bb3b7d95913fc8a112d6745fc5ae8a3681bfeeb5afe8b292608cdb0a`) · [20% score manifest](../artifacts/g1-training/m5-standing-v1/pilot-cpu-eval/standing-exposure/manifest.json) (SHA-256 `85d093461d270d5491d75953cf7fb26819fb05e26414401bd977b4febc1656b9`). Each manifest pairs checkpoint and actor hashes with the two scored reports.
 
@@ -75,8 +75,34 @@ Both checksummed ONNX actors use `(obs − mean) / scale` followed by the same f
 | 75% | 0.6543 | 0.1010 | Pass | 4/4 | 17/20 | Fail / Fail |
 | 100% (standing descendant) | 0.6459 | 0.1090 | Pass | 4/4 | 20/20 | Fail / Pass |
 
-**Result.** All actors stayed upright and met every other walking margin. No blend passed both gates, so the guard was not run; no further fractions were tested. The original exports and the 75% blend reproduced both frozen reports byte-for-byte. In the standing descendant, mean underspeed accounts for 91% of the squared fast-walk error, while the speed standard deviation is slightly **lower** than the M4 parent's (0.0323 vs. 0.0342 m/s). Prioritize recovering average forward speed without losing standing rather than damping step-to-step speed variation. Keep M5 open; do not replace the M4 policy or resume training from a blend. This result covers one parent–descendant pair and three fractions, not all possible actors.
+**Result.** All actors stayed upright and met every other walking margin. No blend passed both gates, so the guard was not run; no further fractions were tested. The original exports and the 75% blend reproduced both frozen reports byte-for-byte. In the standing descendant, mean underspeed accounts for 91% of the squared fast-walk error, while the speed standard deviation is slightly **lower** than the M4 parent's (0.0323 vs. 0.0342 m/s). This motivates recovering average forward speed without losing standing rather than damping step-to-step speed variation. None of the blends replaced the M4 actor or served as a training parent. This result covers one parent–descendant pair and three fractions, not all possible actors.
 
 [Scorer](../artifacts/g1-training/m5-actor-blend-v1/score_blend.py) · [Score manifest](../artifacts/g1-training/m5-actor-blend-v1/manifest.json) (SHA-256 `e932cf3bcd9e345ad6f6ee0250c5495a41b7d95066aae7a4f9882505ce259659`) · [Fast-walk error decomposition](../artifacts/g1-training/m5-actor-blend-v1/fast-walk-decomposition.json) · [20 s push replay](../artifacts/g1-training/m5-actor-blend-v1/blend-push-180.mp4) ([checksums and trial settings](../artifacts/g1-training/m5-actor-blend-v1/blend-push-180.json)). The clip compares the parent, 75% blend and descendant under the same zero command and 180° push; the blend ended quiet but did not recover by the deadline for that heading.
 
 The scorer runs with `uv run --offline --locked --extra policy --with onnx==1.23.2 python artifacts/g1-training/m5-actor-blend-v1/score_blend.py` in a fresh run directory alongside the two archived sources. The decomposition and video use the same command with `--with imageio-ffmpeg==0.8.1 --with pillow==12.3.0` added and `replay_blend.py` in place of `score_blend.py`. Neither script launches training or modifies the reference bundle.
+
+## Fast-forward pilot and M5 acceptance
+
+On November 27, 2026, [both arms](runpod.md#m5-fast-forward-tracking-pilot) resumed the early 20% standing-exposure checkpoint for 75 updates. The treatment only increased the forward tracking penalty at fast commands. Training counters, Adam and normalizer advances, runtime configs and finite TensorBoard scalars matched their contracts. All 48 candidate walks and 400 candidate standing trials finished without falls; the largest Torch/ONNX action difference on the export probes was `2.98e-6`.
+
+| Arm | M5 passes | M4 passes | Both gates and guard | First save mean / RMSE at +0.75 (m/s) | Final save RMSE / lateral drift at +0.75 (m/s / m) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unchanged tracking reward | 4/8 | 1/8 | 1/8 | 0.7137 / 0.0561 | 0.1623 / 0.2690 |
+| Stronger fast tracking | 8/8 | 1/8 | 1/8 | 0.7358 / 0.0429 | 0.0604 / 0.7359 |
+
+The starting actor averaged 0.6459 m/s at +0.75 m/s, with 0.1090 m/s RMSE. Both arms passed at their first save, after just **six additional updates** (6,288 cumulative). Each stood quietly for 60 s, passed all four reset tilts, all 20 primary pushes and all 20 shifted-heading pushes, and met the tracking and drift limits at the three frozen forward commands and both extra speeds (+0.375 and +0.625 m/s). Both frozen reports reproduced byte-for-byte for each actor through the public CLI. No later save passed walking: the final treatment passed the speed limits, but drifted beyond the lateral limit at all three speeds. The stronger reward was associated with more M5 passes in this one matched run, but it was not necessary for a joint pass and did not make that pass persist.
+
+**Decision: M5 complete for the fixed flat-ground protocols.** Keep the first passing control save, `model_6280.pt` (6,288 cumulative updates; environment counter 150,912), as the M5 baseline. Both first saves passed; prefer the unchanged reward in the tie and retain the treatment as a measured alternative. Keep the earlier M4 checkpoint for historical comparisons. These resets, fixed commands and push trials do not establish walk-to-stop transitions, lateral/reverse commands, unseen dynamics or hardware performance. The next milestone should start with a CPU walk-to-stop test, not more training by default.
+
+Use the accepted actor from the repo root:
+
+```sh
+policy=artifacts/g1-training/m5-fast-forward-v1/cpu-eval/fast-forward-control/policy-6288.onnx
+sha=6cbffc0cb64ec68918966eb9c0c1494e6c45356f270e1ca2e9a0e9aec21e186b
+uv run --locked --extra policy humanoid policy-eval --candidate "$policy" --candidate-sha256 "$sha"
+uv run --locked --extra policy humanoid policy-stand-eval --candidate "$policy" --candidate-sha256 "$sha"
+```
+
+[Score manifest](../artifacts/g1-training/m5-fast-forward-v1/cpu-eval/manifest.json) (SHA-256 `53bd6e1d6bfa942edb12f7e4df8a4f7a7fa8ab93e5d2555be58c57fafee59d22`) · [CPU scorer](../artifacts/g1-training/m5-fast-forward-v1/score_job.py) · [Accepted checkpoint](../artifacts/g1-training/m5-fast-forward-v1/transfer/fast-forward-control/model_6280.pt) (SHA-256 `043e45d273986ad48f8fe19ecf67f91548f2f37f36692acfe7b13d2034318068`).
+
+[First save replay](../artifacts/g1-training/m5-fast-forward-v1/previews/fast-forward-push-180-6288.mp4) · [Final save replay](../artifacts/g1-training/m5-fast-forward-v1/previews/fast-forward-push-180-6357.mp4). Each clip compares the starting actor with matched saves of both arms in the 20 s zero-command trial with a 180° push. The [first](../artifacts/g1-training/m5-fast-forward-v1/previews/fast-forward-push-180-6288.json) and [final](../artifacts/g1-training/m5-fast-forward-v1/previews/fast-forward-push-180-6357.json) sidecars record policy and checkpoint hashes, perturbation settings and duration.
