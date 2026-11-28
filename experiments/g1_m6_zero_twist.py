@@ -95,7 +95,7 @@ class BranchAudit(NativePolicyRun):
         return obs
 
 
-def guard(official: InferenceSession, candidate: BranchAudit, digest: str) -> dict:
+def guard(official: InferenceSession, candidate: NativePolicyRun, digest: str) -> dict:
     reference = NativePolicyRun(DEFAULT_BUNDLE, official)
     walks = []
     for speed in GUARD_WALKS_MPS:

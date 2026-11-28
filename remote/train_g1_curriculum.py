@@ -9,6 +9,7 @@ import sys
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
+from shutil import copyfile
 from typing import TYPE_CHECKING, Literal, get_args
 
 from profile_g1 import SEED, STEPS, TASK, UNITREE_REV, clean_checkout
@@ -37,6 +38,7 @@ FORWARD_RANGE_MPS = (0.20, 0.80)
 STANDING_UPDATES = 200
 SHORT_PILOT_UPDATES = 75
 SHORT_PILOT_SAVE_INTERVAL = 10
+RETAINED_PILOT_SAVE_INTERVAL = 4
 STANDING_CONTROL_FRACTION = 0.05
 STANDING_EXPOSURE_FRACTION = 0.20
 WORLDS = 512
@@ -173,10 +175,20 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
     cfg.agent.load_checkpoint = rf"^model_{parent.iteration}\.pt$"
 
 
-def register_resume_task(cfg: TrainConfig) -> str:
+def register_resume_task(
+    cfg: TrainConfig, retention_bank: tuple[Path, str] | None = None, retention_start: tuple[Path, str] | None = None,
+) -> str:
     """Use the Unitree trainer with an adaptive-rate restore after checkpoint load."""
     from mjlab.tasks.registry import load_env_cfg, register_mjlab_task
     from src.tasks.velocity.rl import VelocityOnPolicyRunner
+
+    observations = None
+    bank_digest = None
+    if retention_bank is not None:
+        from g1_walk_retention import read_bank
+
+        observations = read_bank(*retention_bank)
+        bank_digest = retention_bank[1]
 
     class ResumeRunner(VelocityOnPolicyRunner):
         def load(
@@ -194,7 +206,30 @@ def register_resume_task(cfg: TrainConfig) -> str:
                 (group,) = self.alg.optimizer.param_groups
                 self.alg.learning_rate = float(group["lr"])
                 print(f"[INFO] Restored adaptive learning rate {self.alg.learning_rate:.9g} from checkpoint.")
+            if observations is not None:
+                from g1_walk_retention import WalkRetention, warm_start
+
+                if retention_start is not None:
+                    warm_start(self.alg, *retention_start)
+                self.walk_retention = WalkRetention(self.alg, observations)
             return infos
+
+        def save(self, path: str, infos: dict | None = None) -> None:
+            if observations is not None:
+                from g1_stop_exposure import METRICS
+                from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT
+
+                command = self.env.unwrapped.command_manager.get_term("twist")
+                infos = {**(infos or {}), "walk_retention": {
+                    "bank_sha256": bank_digest, "rms_limit": ANCHOR_RMS_LIMIT, "damping": ANCHOR_DAMPING,
+                    "start_sha256": retention_start[1] if retention_start else None,
+                    "action_rms": self.walk_retention.report(),
+                    "exposures": dict(zip(METRICS, command.exposure_totals.tolist(), strict=True)),
+                }}
+            super().save(path, infos)
+            if observations is not None:
+                checkpoint = Path(path)
+                copyfile(checkpoint.with_name("policy.onnx"), checkpoint.with_suffix(".onnx"))
 
     task_id = f"{TASK}-Resume"
     register_mjlab_task(
@@ -233,9 +268,19 @@ def main() -> None:
     parser.add_argument("arm", choices=get_args(Arm))
     parser.add_argument("run_name")
     parser.add_argument("--resolve-only", type=Path, metavar="CONFIG_DIR")
+    parser.add_argument("--retention-bank", nargs=2, metavar=("PATH", "SHA256"))
+    parser.add_argument("--retention-start", nargs=2, metavar=("ONNX", "SHA256"))
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", args.run_name):
         parser.error("run name must contain only letters, digits, underscores or hyphens")
+    if args.retention_bank and args.arm not in STOP_EXPOSURE_ARMS:
+        parser.error("walking retention is limited to the paired stop-exposure experiment")
+    if args.retention_start and not args.retention_bank:
+        parser.error("a retention warm start requires the M5 observation bank")
+    retention = (Path(args.retention_bank[0]), args.retention_bank[1]) if args.retention_bank else None
+    warm = (Path(args.retention_start[0]), args.retention_start[1]) if args.retention_start else None
+    if warm is not None and sha256(warm[0].read_bytes()).hexdigest() != warm[1]:
+        raise ValueError("Retained warm-start checksum mismatch.")
 
     require_unitree_checkout()
 
@@ -246,10 +291,20 @@ def main() -> None:
 
     cfg = TrainConfig.from_task(TASK)
     configure(cfg, args.arm, args.run_name)
+    if retention is not None:
+        cfg.agent.save_interval = RETAINED_PILOT_SAVE_INTERVAL
     if args.resolve_only is not None:
         args.resolve_only.mkdir(parents=True, exist_ok=False)
         dump_yaml(args.resolve_only / "env.yaml", asdict(cfg.env))
         dump_yaml(args.resolve_only / "agent.yaml", asdict(cfg.agent))
+        if retention is not None:
+            from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, read_bank
+
+            read_bank(*retention)
+            dump_yaml(args.resolve_only / "retention.yaml", {
+                "bank_sha256": retention[1], "rms_limit": ANCHOR_RMS_LIMIT, "damping": ANCHOR_DAMPING,
+                "start_sha256": warm[1] if warm else None,
+            })
         return
 
     import torch
@@ -264,7 +319,7 @@ def main() -> None:
     parent = checkpoint_for(args.arm)
     path = log_root / parent.run / f"model_{parent.iteration}.pt"
     load_parent_state(path, parent)
-    launch_training(register_resume_task(cfg), cfg)
+    launch_training(register_resume_task(cfg, retention, warm), cfg)
 
 
 if __name__ == "__main__":

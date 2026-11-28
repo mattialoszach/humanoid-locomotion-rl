@@ -339,7 +339,7 @@ The [result archive](../artifacts/g1-training/m6-stop-settling-v1/result.tar.gz)
 
 **Hold the GPU handoff.** The single-world resume restored the prior adaptive rate `7.59375e-5`, advanced the counter to `150936` and Adam to `125780`, and exported one normalized MLP. The 24-step smoke (0.48 s) cannot reach the first 3–8 s resample; it verifies resume/export and does not train on the new stop exposure. The exported actor passed M5 (20/20 pushes) but failed [M4 walking](../artifacts/g1-training/m6-single-stop-exposure-v1/policy-eval.json) on +0.50 and +0.75 m/s drift and +0.75 m/s tracking, and passed only 1/9 nominal stops. This repeats the walking-retention risk without implicating the new sampler. [Preflight log](../artifacts/g1-training/m6-single-stop-exposure-preflight.log), SHA-256 `10d00da498ae9a0acfc3340d161d61f600675be56701efb42a6a8ae51095a04e`.
 
-**Next test and exit gate.** Keep the new sampler; test a training-only walking-retention constraint against our own M5 actor on moving observations, using upstream interfaces and no deployment-time teacher or dispatch. Check the first update against the frozen M4/M5 gates before staging the pair for locked Linux preflight and explicit GPU approval. For any later save, require the frozen M4/M5 gates, both walking/standing guards, and 9/9 nominal and 9/9 shifted stops for the same single actor before moving on to restart. The 7/9 diagnostic is not the single-actor baseline or a training target.
+**Follow-up.** Keep the sampler and address the first-update walking regression with the [training-only retention experiment](#m6-single-actor-walking-retention). The 7/9 diagnostic is not the single-actor baseline or a training target.
 
 Reproduce the isolated CPU preflight from the repository root (use a fresh output directory):
 
@@ -353,6 +353,44 @@ PYTHONDONTWRITEBYTECODE=1 WANDB_MODE=disabled uv run --offline --no-project --py
   --with-requirements "$root/remote/requirements-reference-macos.txt" --with onnx==1.23.2 --with imageio-ffmpeg==0.8.1 \
   python -u "$root/remote/check_g1_stop_exposure.py" "$parent" "$archived" "$out"
 ```
+
+## M6 single-actor walking retention
+
+**Training interface.** Start from the checksummed M5 `.pt` for both arms. Freeze the actor normalizer, the first three affine layers and the action distribution's learned standard deviation. Keep stock PPO and the adaptive optimizer, reward, critic and its normalization. A training-only Adam hook damps last-layer updates in directions that produce large changes on the M5 feature bank; after every step it bounds the total action RMS change from the initialization to `0.0015` on each of the walking and standing banks. The bank contains observations from our own M5 native rollouts only, using separately seeded +0.22–0.78 m/s draws, stop ticks outside both score suites, and perturbed stands at 4.5/94.5/184.5/274.5 degrees. Unitree is a separate benchmark. No bank, trust-region hook, teacher or dispatch enters the exported single normalizer/MLP. Source: [optimizer hook](../remote/g1_walk_retention.py) and [CPU pilot](../remote/check_g1_walk_retention.py). [Bank](../artifacts/g1-training/m6-retained-ppo-bank-v1/m5-anchor.npz) SHA-256 `ced78b99dfb8188080c304a2b825f3849c394efc12b46ab573aa49385fc2b69b`.
+
+**CPU evidence, November 28, 2026.** Each arm trained 36 updates with eight worlds, 17.28 s simulated per world, on each of seeds 42 and 43. The first policy exports were byte-identical across arms within each seed. Only the final affine weights and bias changed in the final actor states; all 24 saved exports kept M4 and the extra-speed walks. The selected treatment saves kept M5 and both push guards (20/20 original and shifted). The first save on seed 42 also kept M5 and both push guards, unlike the unretained smoke's M4 failure. Stop counts below come from the live training command sampler, not native scoring.
+
+| CPU seed | Actual walk-to-stop draws, control → treatment | Best nominal, control → treatment | Final nominal, control → treatment |
+| --- | --- | --- | --- |
+| 42 | 4 → 7 | 4/9 → 6/9 | 3/9 → 2/9 |
+| 43 | 2 → 3 | 4/9 → 5/9 | 4/9 → 5/9 |
+
+**Warm start.** Direct M5 resumes regress the shifted stop score. Initialize only the final weights/bias from our [offline 6/9 nominal, 8/9 shifted actor](commands.md#single-actor-retention-november-28-2026). Check all unchanged actor tensors against M5 before applying the checksummed layer. Retain the same imported layer as the trust-region center and use environment reward for all PPO updates. All 24 warm saves preserve the walking gates; the best controls clear the standing guards and reach 8/9 nominal and 8/9 shifted on seed 42, then 9/9 and 7/9 on seed 43. The stop-heavy arm did not beat the controls. The CPU signal supports trying the warm start at scale, not assuming more updates or more stops alone will help.
+
+**Prepared GPU pair, not approved or launched.** Resolve both warm arms under the pinned x86-64 Linux lock, check the [M5/bank/warm-start/source hashes](../artifacts/g1-training/m6-warm-ppo-plans-v1/SHA256SUMS), rerun the CPU gate and [CUDA preflight](#preflight), then run the matched seed-42 pair. The [resolved plans](../artifacts/g1-training/m6-warm-ppo-plans-v1/) differ only in run name and the 20% → 50% moving-resample probability. Use the existing 512-world / 75-update paired design, saving ONNX alongside each native checkpoint every four updates to capture early candidates. Transfer and independently score every save. If neither arm reaches both 9/9 gates, use the error and phase traces to target the remaining low-speed and late planar motion rather than blindly extending. Do not advance to restart until one actor passes M4, M5, both walk/push guards and 9/9 on both stop suites. No paid job without explicit approval.
+
+Reproduce the bank and one CPU arm from the repository root (fresh outputs):
+
+```sh
+root=$PWD
+run="$root/artifacts/g1-training"
+parent="$run/m5-fast-forward-v1/transfer/fast-forward-control/model_6280.pt"
+bank="$run/m6-retention-repeat/m5-anchor.npz"
+uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_retention.py \
+  --parent "$run/m5-fast-forward-v1/cpu-eval/fast-forward-control/policy-6288.onnx" \
+  6cbffc0cb64ec68918966eb9c0c1494e6c45356f270e1ca2e9a0e9aec21e186b --output "$(dirname "$bank")"
+digest=$(shasum -a 256 "$bank" | cut -d' ' -f1)
+cd "$root/third_party/unitree_rl_mjlab"
+PYTHONDONTWRITEBYTECODE=1 WANDB_MODE=disabled uv run --offline --no-project --python 3.12 \
+  --with-requirements "$root/remote/requirements-reference-macos.txt" --with onnx==1.23.2 --with imageio-ffmpeg==0.8.1 \
+  python -u "$root/remote/check_g1_walk_retention.py" exposure-stops "$parent" "$bank" "$digest" \
+  "$run/m6-retained-ppo-repeat" --seed 42
+cd "$root"
+uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_retention.py \
+  --score-runs "$run/m6-retained-ppo-repeat/pilot" --output "$run/m6-retained-ppo-repeat-scores"
+```
+
+To reproduce the warm CPU pilot, add `--warm-start ONNX SHA256` with `artifacts/g1-training/m6-retention-v1/settling-anchor-1.0.onnx` and `1bbf3ca00cd2545e98bacfb0412a0e67d4bdd0b9ded0d1f86fdd5f7341d6ffa8`. To rebuild that ONNX, add `--update settling PATH SHA256` to the bank command, pointing to `m6-stop-settling-v1/transfer/stop-settling/policy.onnx` under the run root, SHA-256 `83a7dc60b88d290559a0a456df9a70ee5c40afb6e33a3599a422a84a129a9cb5`. The Linux entry point is `remote/train_g1_curriculum.py` with `--retention-bank BANK SHA256 --retention-start ONNX SHA256` for both `exposure-control` and `exposure-stops`. Use `--resolve-only DIR` to validate without launching and `--shifted` when scoring runs to include both stop suites. The native evaluator and the raw preview are unchanged.
 
 ## Artifacts and observability
 

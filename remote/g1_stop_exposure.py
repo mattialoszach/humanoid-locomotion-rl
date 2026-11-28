@@ -27,6 +27,7 @@ class StopExposureCommand(UniformVelocityCommand):
         self.stop_rng = torch.Generator(device=self.device).manual_seed(env.cfg.seed + 1)
         self.promotion_probability = (cfg.moving_stop_probability - cfg.rel_standing_envs) / (1 - cfg.rel_standing_envs)
         self.metrics.update({name: torch.zeros(self.num_envs, device=self.device) for name in METRICS})
+        self.exposure_totals = torch.zeros(len(METRICS), dtype=torch.int64, device=self.device)
 
     def _resample_command(self, env_ids: torch.Tensor) -> None:
         at_reset = self.command_counter[env_ids] == 0
@@ -38,9 +39,10 @@ class StopExposureCommand(UniformVelocityCommand):
             draw = torch.rand(standing.shape, device=self.device, generator=self.stop_rng)
             standing |= eligible & (draw < self.promotion_probability)
             self.is_standing_env[env_ids] = standing
-        self.metrics["eligible_walk_resamples"][env_ids] += eligible
-        self.metrics["moving_to_zero"][env_ids] += eligible & standing
-        self.metrics["standing_resets"][env_ids] += at_reset & standing
+        events = torch.stack((eligible, eligible & standing, at_reset & standing))
+        for name, event in zip(METRICS, events.unbind(), strict=True):
+            self.metrics[name][env_ids] += event
+        self.exposure_totals += events.sum(dim=1)
 
 
 @dataclass(kw_only=True)
