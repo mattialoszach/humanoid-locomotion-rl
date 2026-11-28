@@ -18,11 +18,12 @@ if TYPE_CHECKING:
 
 Arm = Literal[
     "control", "delayed", "delayed-extension", "forward-focus", "forward-resume", "standing-control", "standing-exposure",
-    "fast-forward-control", "fast-forward-tracking", "stop-control", "stop-settling",
+    "fast-forward-control", "fast-forward-tracking", "stop-control", "stop-settling", "exposure-control", "exposure-stops",
 ]
 STANDING_ARMS = ("standing-control", "standing-exposure")
 FAST_FORWARD_ARMS = ("fast-forward-control", "fast-forward-tracking")
-STOP_ARMS = ("stop-control", "stop-settling")
+STOP_EXPOSURE_ARMS = ("exposure-control", "exposure-stops")
+STOP_ARMS = ("stop-control", "stop-settling", *STOP_EXPOSURE_ARMS)
 SHORT_PILOT_ARMS = (*FAST_FORWARD_ARMS, *STOP_ARMS)
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
 PARENT_ITERATION = 4900
@@ -138,6 +139,11 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
             raise ValueError("Unexpected upstream standing sampling fraction.")
         if arm == "standing-exposure" or arm in SHORT_PILOT_ARMS:
             twist.rel_standing_envs = STANDING_EXPOSURE_FRACTION
+        if arm in STOP_EXPOSURE_ARMS:
+            from g1_stop_exposure import BASE_STOP_PROBABILITY, MOVING_STOP_PROBABILITY, StopExposureCommandCfg
+
+            probability = MOVING_STOP_PROBABILITY if arm == "exposure-stops" else BASE_STOP_PROBABILITY
+            cfg.env.commands["twist"] = StopExposureCommandCfg.from_uniform(twist, probability)
         if arm in SHORT_PILOT_ARMS:
             cfg.agent.max_iterations = SHORT_PILOT_UPDATES
             cfg.agent.save_interval = SHORT_PILOT_SAVE_INTERVAL
