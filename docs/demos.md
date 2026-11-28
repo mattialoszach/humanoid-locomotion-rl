@@ -13,11 +13,9 @@ The push starts at 2.00 s at a heading of 54° counterclockwise from world +X. T
 
 ## Record the same scenarios
 
-From the repo root, [set up the V1 playback bundle](local-inference.md#prepare-the-bundle) at `artifacts/g1-demo/v1`. Install `ffmpeg` with `libx264` and use a working MuJoCo OpenGL context. The commands write unedited 25 fps MP4s plus simulation reports and telemetry. The README GIFs use those same frames resampled to 360 × 270 at 10 fps, with titles and input captions added.
+From the repo root, [set up the V1 playback bundle](local-inference.md#prepare-the-bundle) and keep the `bundle` and `digest` variables from that guide. Install `ffmpeg` with `libx264` and use a working MuJoCo OpenGL context. The commands write unedited 25 fps MP4s plus simulation reports and telemetry. The README GIFs use those same frames resampled to 360 × 270 at 10 fps, with titles and input captions added.
 
 ```sh
-bundle=artifacts/g1-demo/v1
-digest=cdd0edb7403942354687d44d2cd83b1b57ad8550f1bc33ddf1b875db25e580b7
 out=$(mktemp -d artifacts/g1-demo/public-media.XXXXXX)
 
 record() {

@@ -46,17 +46,17 @@ The bank SHA-256 is `6d4faf92e2b81addddf82ed909505e8e78bfe1d1cad43188b4802dadaf9
 
 ¹ Linear RMSE is in m/s; yaw RMSE is in rad/s. Changes are paired by condition against the new nominal bank. A pooled RMSE within bounds does not override per-trial tracking, quiet stops or falls.
 
-Nominal had no saturated actuator samples or hinge-limit excursions, with mean work magnitude of 453.4 J per trial and mean contact-point slip of 0.0145 m/s. Combined stress reached the force clamp in 273/11,410,804 actuator samples and exceeded a hinge soft limit in 1,523 joint samples (at most 0.259 rad, including falls); mean work and slip rose to 519.4 J and 0.0176 m/s. No active non-foot ground contact was recorded at the 50 Hz diagnostic cadence before stopping the trials. The [full local report](../artifacts/g1-training/m7-flat-v1/report.json), SHA-256 `9eec12aefcc5a3bb7f419be2b4675db736921a9c5e8c55f603dadd44d1962bed`, keeps every trial, its paired seed, tracking samples, minimum height, peak tilt and physics counts.
+Nominal had no saturated actuator samples or hinge-limit excursions, with mean work magnitude of 453.4 J per trial and mean contact-point slip of 0.0145 m/s. Combined stress reached the force clamp in 273/11,410,804 actuator samples and exceeded a hinge soft limit in 1,523 joint samples (at most 0.259 rad, including falls); mean work and slip rose to 519.4 J and 0.0176 m/s. No active non-foot ground contact was recorded at the 50 Hz diagnostic cadence before stopping the trials. The full local report (`artifacts/g1-training/m7-flat-v1/report.json`), SHA-256 `9eec12aefcc5a3bb7f419be2b4675db736921a9c5e8c55f603dadd44d1962bed`, keeps every trial, its paired seed, tracking samples, minimum height, peak tilt and physics counts.
 
 **Limits.** These are particular synthetic variations at fixed levels, not a distribution estimate for a physical G1. The sensitivity of reverse and lateral stops is more informative than overall survival alone. No estimators, delay, rough terrain, hardware, or training intervention were tested. Keep the M6 checkpoint as the nominal policy; use a fresh holdout for any future training changes.
 
 ### Matched replay
 
-The [20 s standing replay](../artifacts/g1-training/m7-flat-v1/matched-stand-push.mp4) compares bank case 0 with and without the 5.00 s push. Both panels use the same [M6 actor and checkpoint](../experiments/g1_m6_acceptance.json), zero twist, the same initial heading and the same flat scene. Playback is 25 fps. Video SHA-256: `ffc7198fa5b6a3f3d8ac0a4237d15a4ef76f9436249c67aa9eef4da2cabc9434`. Generated locally under ignored `artifacts/`:
+The 20 s standing replay (`artifacts/g1-training/m7-flat-v1/matched-stand-push.mp4`) compares bank case 0 with and without the 5.00 s push. Both panels use the same [M6 actor and checkpoint](../experiments/g1_m6_acceptance.json), zero twist, the same initial heading and the same flat scene. Playback is 25 fps. Video SHA-256: `ffc7198fa5b6a3f3d8ac0a4237d15a4ef76f9436249c67aa9eef4da2cabc9434`. Generated locally under ignored `artifacts/`:
 
 ```sh
 PYTHONPATH=experiments uv run --locked --extra policy python "$out/matched_replay.py" \
   0 push "$out/matched-stand-push.mp4" --ffmpeg "$(command -v ffmpeg)"
 ```
 
-The [20 s lateral replay](../artifacts/g1-training/m7-flat-v1/matched-lateral-combined.mp4) uses the same command line with `69 combined` and the lateral output path. Both panels command +0.25 m/s left until 14.38 s; the combined condition crosses the height limit at 16.355 s and freezes. SHA-256: `644884c167cea06c68629bbaaddf04d3cbc5468290be53e25e88902a0389c8f7`.
+The 20 s lateral replay (`artifacts/g1-training/m7-flat-v1/matched-lateral-combined.mp4`) uses the same command line with `69 combined` and the lateral output path. Both panels command +0.25 m/s left until 14.38 s; the combined condition crosses the height limit at 16.355 s and freezes. SHA-256: `644884c167cea06c68629bbaaddf04d3cbc5468290be53e25e88902a0389c8f7`.

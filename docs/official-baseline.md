@@ -6,6 +6,14 @@
 
 **Provenance.** Unitree RL MJLab revision `1425b15f73bd4095f0df53709d7c389c3eb9e790`, `deploy/robots/g1/config/policy/velocity/v0/exported/policy.onnx`, SHA-256 `2a66ca6336eadb3c0b34b557763f3e06d01ff8fcf6260dd4cedbd69d6093fc28`. Retain the checkout's upstream license. No project checkpoint or vendor weights are checked into this repo.
 
+After the [pinned model checkout](g1-model.md#raw-preview-setup), fetch and probe the official actor independently of the simulator:
+
+```sh
+git -C third_party/unitree_rl_mjlab sparse-checkout add \
+  /deploy/robots/g1/config/policy/velocity/v0/exported/policy.onnx
+uv run --locked --extra policy humanoid policy-check
+```
+
 **Protocol.** `humanoid policy-check` reads the pinned file once and verifies its checksum before creating a CPU-only session. It asserts float32 `obs[1,98]` and `actions[1,29]`, seven metadata terms in order, the `twist` command and all 29 ordered joint names. The two synthetic references are upright zero-command (`gravity = [0, 0, -1]`, zero phase) and upright forward (`command = [0.5, 0, 0]`, `phase = [0, 1]`). Other inputs are zero. Seven probes each replace a single term of the forward vector. Each input is evaluated twice within the same session; each single-term probe must change at least one action by more than `1e-5` relative to forward. No extra normalization or action scale is applied.
 
 **Evidence (November 25, 2026).** On macOS ARM64, CPU ONNX Runtime 1.32.0 returned finite, exactly repeatable actions for all nine vectors. The maximum absolute action change by term was:
@@ -20,7 +28,7 @@
 
 **Hypothesis.** The pinned bundled actor and pinned `Unitree-G1-Flat` task agree on ordering and actuation, and a single nominal run at +0.5 m/s forward yields 100 finite policy steps without a task reset. This establishes a comparison case for native MuJoCo, not a velocity-tracking benchmark.
 
-From the repo root after fetching the policy as in the README, capture a new bundle on Apple Silicon:
+From the repo root after [fetching the official policy](#cpu-actor-contract), capture a new bundle on Apple Silicon:
 
 ```sh
 git -C third_party/unitree_rl_mjlab sparse-checkout add '/src/**' '!/src/assets/motions/**'
@@ -52,6 +60,20 @@ Local bundle: `artifacts/g1-reference/nominal-v1/`. SHA-256: `scene.mjb` = `05f6
 **Exploratory duration.** The hypothesis is that the same local policy and nominal scene can sustain a longer forward walk without crossing the 70° tilt limit. Use `policy-run --viewer --seconds 10` with `mjpython`, or omit `--viewer` to get a separate `exploratory_rollout` report. The original two-second parity check still runs first; only the playback duration changes. The viewer pauses without resetting at the time or tilt limit so the final pose remains visible. **6** restores the saved reset state and preserves the requested duration.
 
 On macOS ARM64, 10 and 20 seconds both finished at the requested duration. World-frame pelvis displacement was +4.92 m forward and +0.24 m lateral at 10 s, and +9.91 m forward and +1.36 m lateral at 20 s; peak tilt was 3.17° in both runs. The lateral drift is visible despite a zero lateral command. This is one fixed-command native walk, not evidence of longer-horizon parity, perturbation recovery, or accurate tracking across commands.
+
+## Replay the benchmarks
+
+With the [downloaded playback bundle](local-inference.md#prepare-the-bundle), run the original Unitree policy at the GIF's +0.75 m/s command on macOS:
+
+```sh
+uv run --offline --locked --extra policy mjpython -m humanoid_learning policy-run \
+  --bundle "$bundle/reference" --policy "$bundle/unitree-reference.onnx" \
+  --viewer --seconds 10 --forward-mps 0.75
+```
+
+The viewer opens paused after its two-second parity check. Press **Space** to run/pause and **6** to reset. To replay the historical M4 walking checkpoint, add `--candidate PATH --candidate-sha256 fefb76dbcf341a98bd3445e2ae9397f1a83e8d93e8ed0ed5d3d45a1873149ad7` using the local export at `artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/transfer/policy.onnx`.
+
+For matched headless scoring, use `humanoid policy-eval`, `humanoid policy-stand-eval` or `humanoid policy-stop-eval` with the same `--bundle`, `--policy` and optional candidate arguments. See the [walking](#m4-forward-comparison), [standing](standing.md) and [stopping](commands.md) protocols.
 
 ## M4 forward comparison
 
@@ -230,7 +252,7 @@ The best save was at 6,205 updates. It met all three drift limits and missed onl
 
 At +0.75 m/s, RMSE improved by 0.0122 m/s from the parent and cleared the limit by 0.00057 m/s. This pass covers one seed, three fixed forward commands and the nominal flat scene. Mixed commands, standing, pushes and robustness remain separate evaluations.
 
-The accepted save is `model_6250.pt` at counter 150,144. Its export differed from the checkpoint actor by at most `1.55e-6` on the action probes. [Full comparison report](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/cpu-eval/native-6256.json) · [Matched +0.75 m/s replay](../artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/previews/m4-adaptive-6256-75.mp4)
+The accepted save is `model_6250.pt` at counter 150,144. Its export differed from the checkpoint actor by at most `1.55e-6` on the action probes. Full comparison report (`artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/cpu-eval/native-6256.json`) · Matched +0.75 m/s replay (`artifacts/g1-training/g1-curriculum-u2v56qi7vqtj6n/adaptive-resume-6205/previews/m4-adaptive-6256-75.mp4`)
 
 #### Learning-progress replay
 
@@ -251,4 +273,4 @@ The README GIF shows nine training snapshots and the original Unitree policy. Ea
 
 The first four snapshots use local ONNX exports from the initial training run. Their checkpoint hashes come from the export records.
 
-The README GIF has SHA-256 `fe3b05b1186fa3366b9bd4db3ac167918ba03ecfab5e53d6f2cb5d91e9a36d1d`. The local render manifest records the actor, checkpoint, scene, report and clip checksums. The scene uses G1 assets from the pinned Unitree checkout. [README GIF](media/g1-learning-progress.gif) · [Render manifest](../artifacts/g1-training/m4-learning-gif/manifest.json) · [Original Unitree GIF](../artifacts/g1-training/m4-learning-gif/g1-original-unitree.gif) · [Unitree asset license](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/LICENCE)
+The README GIF has SHA-256 `fe3b05b1186fa3366b9bd4db3ac167918ba03ecfab5e53d6f2cb5d91e9a36d1d`. The local render manifest records the actor, checkpoint, scene, report and clip checksums. The scene uses G1 assets from the pinned Unitree checkout. [README GIF](media/g1-learning-progress.gif) · Render manifest (`artifacts/g1-training/m4-learning-gif/manifest.json`) · Original Unitree GIF (`artifacts/g1-training/m4-learning-gif/g1-original-unitree.gif`) · [Unitree asset license](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/LICENCE)

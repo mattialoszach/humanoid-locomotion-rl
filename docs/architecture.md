@@ -37,7 +37,7 @@ The raw preview scene is an independent, first-step instrument, not the lower ro
 - **Rewards and the MDP.** Start with the original task, including tracking, posture, gait/contact and smoothness terms rather than enabling all imaginable penalties. The upstream task resamples commands every 3–8 s, allocates 5% standing commands, and grows command ranges with a curriculum. Linear tracking is `exp(-(||v_xy - c_xy||² + 2*v_z²)/0.25)` in the robot frame. Angular tracking is `exp(-((w_z - c_z)² + 0.05*||w_xy||²)/0.5)`. Task code distinguishes a tilt termination (70°) from the 20 s training time limit; verify timeout bootstrapping and per-world reset in actual rollouts. Log reward values separately. A posture reward can discourage useful steps and a gait/phase reward can encourage stepping when a quiet stop is desired; compare behavior with physical metrics before changing weights.
 - **Learning.** Reuse the upstream actor and critic (ELU MLPs `[512, 256, 128]`, running observation normalization, Gaussian actor for exploration). PPO samples `24 * num_envs` transitions per rollout, estimates advantages by discounted TD residuals (GAE, `gamma=0.99`, `lambda=0.95`), and constrains changes using probability-ratio clipping (`0.2`) and adaptive learning rate against a KL target. The critic learns value targets; entropy maintains exploration. Export the deterministic actor and verify where normalization runs, rather than applying it again. This is a launch baseline, not evidence of learned behavior.
 - **Resume.** The M4 launcher initializes the adaptive learning-rate controller from the checkpoint's optimizer rate before the next PPO update. [CPU verification](runpod.md#adaptive-learning-rate-on-resume)
-- **Live playback.** The local CLI verifies nominal native parity with the bundled actor before loading a checksummed candidate in the same scene. It supports a fixed forward command for bounded live walkthroughs. [macOS playback command](../README.md#watch-the-g1-walk-in-mujoco)
+- **Live playback.** The local CLI verifies nominal native parity with the bundled actor before loading a checksummed candidate in the same scene. It supports a fixed forward command for bounded live walkthroughs. [Benchmark playback](official-baseline.md#replay-the-benchmarks)
 - **Checked so far.** The pinned upstream task registered, reset and took one zero-action step with finite reward on ARM64 CPU in a separate temporary environment. Observed sizes were actor `[1, 98]`, critic `[1, 113]`, actions `[1, 29]`. The [shipped velocity ONNX](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/deploy/robots/g1/config/policy/velocity/v0/exported/policy.onnx) (SHA-256 `2a66ca6336eadb3c0b34b557763f3e06d01ff8fcf6260dd4cedbd69d6093fc28`) ran a `[1, 98]` float32 zero tensor in CPU ONNX Runtime 1.32.0 and returned finite `[1, 29]` actions; its metadata order matches the actor terms and its graph includes input preprocessing. This is not training checkpoint equivalence or closed-loop locomotion. Its deployment YAML and three-decimal ONNX metadata are not substitutes for a full-precision resolved manifest.
 
 ## Roadmap
@@ -52,19 +52,17 @@ The raw preview scene is an independent, first-step instrument, not the lower ro
 | 5 Standing | Complete for the flat-ground gates. The [6,288-update control checkpoint](standing.md#fast-forward-pilot-and-m5-acceptance) passed M4 walking and M5 standing, plus both extra speeds and all 20 shifted-heading pushes. Keep it as the M5 baseline. |
 | 6 Unified commands | Complete for nominal flat-ground simulation. A [single trained actor](commands.md#unified-policy-passes-the-frozen-m6-gate) preserves all earlier gates and passes 3/3 reverse, 6/6 lateral, 6/6 turn and 100/100 frozen cross-mode episodes. Unitree is a benchmark only. |
 | 7 Robustness | Complete: [800 paired CPU trials](robustness.md#results) passed the nominal and standing-push gates and quantified failures under mass, actuator, sensor and combined variation. No new training or rough terrain. |
-| 8 Local inference | Complete: [verified offline CPU bundle and demo](local-inference.md) with non-conflicting passive-viewer keys, programmatic commands, reset, pushes, telemetry and video. Offline wheel, viewer and frozen M6 rerun passed; p95 <20 ms on the tested Mac. |
+| 8 Local inference | Complete: [verified offline CPU bundle and demo](local-inference.md) with keyboard and scripted inputs, reset, pushes, telemetry and video. Offline wheel, viewer and frozen M6 rerun passed; p95 <20 ms on the tested Mac. The playback release is hosted separately from the source. |
 
 ```text
 README.md, AGENTS.md, pyproject.toml, uv.lock
-src/humanoid_learning/  local model inspection, simulation and viewer
-tests/                 local unit/integration tests
-docs/                  architecture, G1 model, RunPod
-scripts/               optional setup/experiment helpers as needed
-configs/               planned: experiment overrides and evaluation protocols
-infrastructure/runpod/ planned: Linux environment lock and launcher
-experiments/           planned: small versioned hypotheses/results notes
-third_party/           ignored: pinned upstream assets
-artifacts/, logs/      ignored: checkpoints, policy bundles, training outputs
+src/humanoid_learning/  native preview, policy playback and evaluation
+tests/                  local unit/integration tests
+docs/                   model notes, training records and demo GIFs
+remote/                 Linux training lock, upstream launchers and CPU reference capture
+experiments/            evaluation scripts and final acceptance manifest
+third_party/            ignored: pinned upstream assets
+artifacts/, logs/       ignored: checkpoints, local playback bundles, training outputs
 ```
 
 Extend the local package with control, inference, and evaluation only when needed. For each experiment record hypothesis, one planned change, seed(s), configuration/commit, results, conclusion and next test. For remote run metadata and logging, see [RunPod](runpod.md#artifacts-and-observability).

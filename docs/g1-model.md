@@ -16,7 +16,7 @@ The [forward-focused training run](official-baseline.md#forward-focused-training
 
 The adaptive-rate continuation used that training configuration and restored the parent checkpoint's saved rate. Its export passed against the same nominal scene, free-pelvis reset, observation order and position actuator mapping. [M4 results](official-baseline.md#adaptive-resume-m4-result)
 
-Native `policy-run` checks the scene and upstream trace with the official actor before loading a supplied candidate. Candidate playback uses the candidate's verified ONNX bytes and the same observation order, 50 Hz policy clock, 200 Hz physics clock and position actuators. The selected forward command is held fixed with zero lateral and yaw commands. [macOS playback command](../README.md#watch-the-g1-walk-in-mujoco)
+Native `policy-run` checks the scene and upstream trace with the official actor before loading a supplied candidate. Candidate playback uses the candidate's verified ONNX bytes and the same observation order, 50 Hz policy clock, 200 Hz physics clock and position actuators. The selected forward command is held fixed with zero lateral and yaw commands. [Benchmark playback](official-baseline.md#replay-the-benchmarks)
 
 | Quantity | Local `scene_g1.xml` | Raw training `g1.xml` | Resolved `Unitree-G1-Flat` |
 | --- | --- | --- | --- |
@@ -39,6 +39,25 @@ This is evidence **against using the preview as the local inference model**, not
 The [nominal upstream reference](official-baseline.md#upstream-flat-task-reference) exports a separate compiled scene, observed joint/actuator addresses, a free-pelvis reset at 0.8 m, and the trace. The pinned actor runs at 50 Hz on upstream CPU Warp and [in native MuJoCo](official-baseline.md#native-mujoco-playback). Native `policy-run` verifies matched-state observations and actions and the two-second closed-loop trajectory before optional live playback, which can continue in the same scene for up to 20 seconds without an upstream comparison. The actor never runs against the raw preview.
 
 `policy-eval` uses that same resolved scene, resetting at the saved pose and heading for each trial. It rotates the free pelvis's current world-frame linear velocity into pelvis axes for forward-speed error, but measures lateral drift along world Y from reset so steering off the original path still counts. It checks the 70° pelvis tilt limit every physics step and never restarts a fallen trial. The metrics are telemetry only, not actor observations or new task rewards.
+
+## Raw preview setup
+
+From the repo root, install the locked local dependencies and fetch the exact upstream model. The raw preview uses native MuJoCo and NumPy, without the training stack or ONNX Runtime.
+
+```sh
+uv sync --locked
+git clone --filter=blob:none --no-checkout https://github.com/unitreerobotics/unitree_rl_mjlab.git third_party/unitree_rl_mjlab
+git -C third_party/unitree_rl_mjlab sparse-checkout set --no-cone /LICENCE '/src/assets/robots/unitree_g1/xmls/**'
+git -C third_party/unitree_rl_mjlab checkout --detach 1425b15f73bd4095f0df53709d7c389c3eb9e790
+
+uv run --locked humanoid inspect --compare-training-xml
+uv run --locked humanoid simulate --steps 500 --joint left_knee_joint --torque 5
+uv run --locked humanoid simulate --steps 500 --push 25 0 0 --push-steps 50
+uv run --locked humanoid baseline
+uv run --locked python -m unittest discover -s tests -v
+```
+
+On macOS, `uv run --locked mjpython -m humanoid_learning simulate --viewer` opens the raw preview paused. Press **Space** to run and **6** to reset. Add `--pd` to reset to the home hinge angles and apply bounded joint PD; the base is still free to fall. Use `--assets PATH` if the pinned XML directory lives somewhere else. To run the final policy, use the [resolved playback bundle](local-inference.md), not this preview.
 
 ## Coordinates, joints and force
 
