@@ -12,9 +12,13 @@ from pathlib import Path
 from shutil import copyfile
 from typing import TYPE_CHECKING, Literal, get_args
 
-from profile_g1 import SEED, STEPS, TASK, UNITREE_REV, clean_checkout
+if __package__:
+    from .profile_g1 import SEED, STEPS, TASK, UNITREE_REV, clean_checkout
+else:
+    from profile_g1 import SEED, STEPS, TASK, UNITREE_REV, clean_checkout
 
 if TYPE_CHECKING:
+    from mjlab.envs import ManagerBasedRlEnvCfg
     from scripts.train import TrainConfig
 
 Arm = Literal[
@@ -175,6 +179,15 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
     cfg.agent.load_checkpoint = rf"^model_{parent.iteration}\.pt$"
 
 
+def resolved_env_snapshot(env: ManagerBasedRlEnvCfg) -> dict:
+    """Snapshot the environment as serialized after pinned MJLab's scene setup."""
+    snapshot = asdict(env)
+    scene = snapshot["scene"]
+    if scene["terrain"] is not None:
+        scene["terrain"].update(num_envs=scene["num_envs"], env_spacing=scene["env_spacing"])
+    return snapshot
+
+
 def register_resume_task(
     cfg: TrainConfig, retention_bank: tuple[Path, str] | None = None, retention_start: tuple[Path, str] | None = None,
 ) -> str:
@@ -295,7 +308,7 @@ def main() -> None:
         cfg.agent.save_interval = RETAINED_PILOT_SAVE_INTERVAL
     if args.resolve_only is not None:
         args.resolve_only.mkdir(parents=True, exist_ok=False)
-        dump_yaml(args.resolve_only / "env.yaml", asdict(cfg.env))
+        dump_yaml(args.resolve_only / "env.yaml", resolved_env_snapshot(cfg.env))
         dump_yaml(args.resolve_only / "agent.yaml", asdict(cfg.agent))
         if retention is not None:
             from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, read_bank

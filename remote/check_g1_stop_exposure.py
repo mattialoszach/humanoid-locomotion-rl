@@ -12,7 +12,9 @@ from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
-from train_g1_curriculum import SEED, STOP_PARENT, TASK, configure, load_parent_state, require_unitree_checkout
+from train_g1_curriculum import (
+    SEED, STOP_PARENT, TASK, configure, load_parent_state, require_unitree_checkout, resolved_env_snapshot,
+)
 
 if TYPE_CHECKING:
     from scripts.train import TrainConfig
@@ -133,10 +135,14 @@ def main() -> None:
     baseline = TrainConfig.from_task(TASK)
     configure(baseline, "stop-control", "m6-archived-m5-environment")
     baseline_path = args.output / "m5-env.yaml"
-    dump_yaml(baseline_path, asdict(baseline.env))
-    if baseline_path.read_bytes() != args.archived_m5_env.read_bytes():
-        raise ValueError("Base environment differs from the archived M5 plan.")
-    baseline_env, baseline_agent = asdict(baseline.env), asdict(baseline.agent)
+    baseline_env, baseline_agent = resolved_env_snapshot(baseline.env), asdict(baseline.agent)
+    dump_yaml(baseline_path, baseline_env)
+    archived = args.archived_m5_env.read_bytes()
+    if baseline_path.read_bytes() != archived:
+        legacy_path = args.output / "m5-legacy-env.yaml"
+        dump_yaml(legacy_path, asdict(baseline.env))
+        if legacy_path.read_bytes() != archived:
+            raise ValueError("Base environment differs from the archived M5 plan.")
     plans: dict[str, str] = {}
     rollouts: dict[str, ExposureRollout] = {}
     configs: dict[str, TrainConfig] = {}
@@ -144,14 +150,14 @@ def main() -> None:
         cfg = TrainConfig.from_task(TASK)
         run_name = f"g1-m6-single-{arm}"
         configure(cfg, arm, run_name)
-        after = asdict(cfg.env)
+        after = resolved_env_snapshot(cfg.env)
         if (type(cfg.env.commands["twist"]) is not StopExposureCommandCfg
             or after["commands"]["twist"].pop("moving_stop_probability") != probability
             or baseline_env != after or asdict(cfg.agent) != dict(baseline_agent, run_name=run_name)):
             raise ValueError("Only the training twist sampler may differ from M5.")
         arm_dir = args.output / f"{arm}-planned"
         arm_dir.mkdir()
-        for name, data in (("env.yaml", asdict(cfg.env)), ("agent.yaml", asdict(cfg.agent))):
+        for name, data in (("env.yaml", resolved_env_snapshot(cfg.env)), ("agent.yaml", asdict(cfg.agent))):
             dump_yaml(arm_dir / name, data)
             plans[f"{arm}/{name}"] = sha256((arm_dir / name).read_bytes()).hexdigest()
         rollouts[arm] = check_rollout(cfg, parent["actor_state_dict"])
