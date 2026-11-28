@@ -153,8 +153,41 @@ uv run --locked --extra policy --with pillow --with imageio-ffmpeg==0.8.1 mjpyth
   artifacts/g1-training/m6-retention-v1/replay.py --forward 0.75 --switch 4.60 --ppo
 ```
 
+### Stop crossover diagnosis
+
+**Question.** Are the misses already baked into the incoming gait, or can a different learned response recover the exact same state? Run the [native crossover](../experiments/g1_m6_stop_crossover.py) using five checksummed actors: M5, the offline warm initializer, CPU control `model_6288`, GPU control `model_6320`, and GPU stop-heavy `model_6304`. Each actor supplies the moving actions for one row; each column uses a fixed actor after the switch. The integration state, previous action, held targets and clock match byte for byte at each switch within a row. The diagonal uses one actor throughout and exactly reproduces all 165 archived trial scores. The remaining 660 trials are counterfactuals, not eligible policies. Unitree supplies only the separately run tracking reference.
+
+| Moving actor → stop actor | M5 | Warm initializer | CPU control | GPU control | GPU stop-heavy |
+| --- | --- | --- | --- | --- | --- |
+| M5 | **4/7/7** | 6/7/7 | 8/6/9 | 7/7/9 | 6/7/9 |
+| Warm initializer | 2/3/6 | **6/8/8** | 8/6/9 | 7/6/9 | 7/7/9 |
+| CPU control | 5/4/5 | 7/7/9 | **8/8/8** | 8/7/10 | 6/7/9 |
+| GPU control | 4/4/6 | 7/7/8 | 8/8/10 | **8/8/9** | 7/7/9 |
+| GPU stop-heavy | 2/5/6 | 7/7/8 | 8/8/8 | 9/7/8 | **8/8/9** |
+
+Counts are nominal `/9`, shifted `/9`, and the earlier off-grid diagnostic `/15`.
+
+- **The stop response matters.** All four frozen misses across the two GPU actors pass with a different learned stop response on the exact same incoming state. On the GPU control gait, the CPU stop response rescues +0.25 m/s at 4.60 s, but it takes M5's response to rescue +0.50 m/s at 4.90 s. No fixed pair clears both suites; selecting responses by speed or timestamp would fit the tests, not solve the task.
+- **The incoming gait matters too.** The GPU control response fails both of its frozen misses on four of the five gaits tested, but passes both when fed the stop-heavy gait (quiet onsets 1.94 s and 1.30 s, respectively). That crossover introduces other misses (9/9 nominal, 7/9 shifted). The changed closed-loop trajectories matter even when the retained action change is small. Three of 15 off-grid cases fail for *every* combination; the frozen cases alone understate the gap.
+- **The symptom is planar motion, not yaw or falling.** Of 51 misses on the diagonal, 50 exceed the planar threshold after 2.00 s, and the other exceeds it at 2.00 s and reaches quiet at 2.02 s. None falls or violates the yaw threshold after the deadline. The GPU control's two misses eventually stay quiet; the stop-heavy +0.50 m/s miss exceeds the planar threshold as late as 5.24 s after the switch. Faster initial braking alone may not eliminate these later corrections.
+- **Why more of the same did not help.** Increasing actual GPU stop exposure from 421 to 859 did not improve the best scores; none of the 40 exports passed both suites. The retained actors reached their action bound, but neither the bound nor the reward has been isolated as the causal bottleneck. The pinned linear reward scores body-frame tracking independently at each tick: for an upright pelvis with no vertical error it pays about 0.962 at 0.099 m/s and 0.960 at 0.101 m/s, even though those speeds straddle the native planar cutoff. It does not directly distinguish an uninterrupted two-second quiet window from intermittent motion. The earlier all-zero reward change also failed walking without retention. Test a transition-only, near-threshold penalty before changing network capacity, sampler frequency or observations.
+
+[Trial scores and state fingerprints](../artifacts/g1-training/m6-stop-crossover-v1/scores.json), SHA-256 `b87b504e7cfb4323db721aa0d91e179ad6fc67464e7baa3dd3297c54884c6639`. Reproduce with a fresh output from the repo root:
+
+```sh
+root=artifacts/g1-training
+pod=$root/m6-warm-pod-v1/native-scoring
+uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_stop_crossover.py \
+  --actor m5 "$root/m5-fast-forward-v1/cpu-eval/fast-forward-control/policy-6288.onnx" 6cbffc0cb64ec68918966eb9c0c1494e6c45356f270e1ca2e9a0e9aec21e186b \
+  --actor warm "$root/m6-retention-v1/settling-anchor-1.0.onnx" 1bbf3ca00cd2545e98bacfb0412a0e67d4bdd0b9ded0d1f86fdd5f7341d6ffa8 \
+  --actor cpu "$root/m6-warm-ppo-exposure-control-v1/pilot/model_6288.onnx" 464fedfe1f031bf11d3f418591e1609840e8c346a171caa7b1c5595e503a6d67 \
+  --actor gpu-control "$pod/exposure-control/pilot/model_6320.onnx" a80696c9c34ba1238226479f82670748d5478b31f725fdc1ceb1e5813952c0b5 \
+  --actor gpu-stops "$pod/exposure-stops/pilot/model_6304.onnx" 3a4d61c10abad7979eb4457613ae34d879e57804955fd85c608c74d0081d6c24 \
+  --output "$root/m6-stop-crossover-repeat/scores.json"
+```
+
 ### Plan for the remaining M6 commands
 
-1. **Finish forward stops with one actor.** Continue the [walking-retained, paired stop-exposure experiment](runpod.md#m6-single-actor-walking-retention), without switching actors. Require the frozen M4/M5 gates, both existing walking/standing guards and 9/9 on both stop suites. The learned moving actions need not be identical to M5, but the gates cannot regress. Then add held-out forward → zero → forward trials without resetting at either handoff.
-2. **Extend on CPU, one axis at a time.** Freeze matched active and stop windows for reverse −0.25 m/s, lateral ±0.25 m/s and turning ±0.50 rad/s. Score the pinned Unitree policy first, then the single learned actor. Check signed pelvis-axis velocity or yaw tracking during the active window, upright completion, and the same final quiet thresholds after zero. Keep the same resolved scene, observation order and phase/action history.
-3. **Accept one command-conditioned actor after cross-mode regression.** One set of learned weights and one normalizer handle all commands. Multiple actors in a single export, including the 7/9 diagnostic, do not qualify. Require all previous gates, all new nominal transition gates, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. Unitree stays a separate benchmark; it supplies no training targets or candidate actions.
+1. **Finish forward stops with one actor.** First run the [CPU-only stop-reward pair](runpod.md#m6-next-cpu-gate), not a third stop-frequency pilot. Require the frozen M4/M5 gates, both walking/push guards and 9/9 on both stop suites in the same save. Track off-grid results separately. A passing CPU save needs no GPU to complete this step. If CPU results justify scaling but no save passes, use the bounded, separately approved GPU pair below. If the reward does not improve holdouts, inspect transition coverage, then isolate actor capacity under the same retention checks rather than continuing the same run or relaxing the gate.
+2. **Prove restart, then extend on CPU one axis at a time.** Freeze forward → zero → forward trials with both same and different forward restart speeds and ≥4 s of zero command. Require the existing stop deadline and a full quiet window before restart, plus matched walking RMSE and no falls across both moving holds. Next freeze matched active and stop windows for reverse −0.25 m/s, lateral ±0.25 m/s and turning ±0.50 rad/s. Score Unitree first, then the one learned actor. Use signed pelvis-axis velocity or yaw tracking, upright completion, and the same final quiet thresholds. If a mode needs training, add one command family and re-run all prior gates before adding the next. Keep the resolved scene, observation order, phase and action history unchanged at all handoffs.
+3. **Accept one command-conditioned actor after cross-mode regression.** One set of learned weights and one normalizer handle all commands. Multiple actors in one export do not qualify. Require all previous gates and the new transitions, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. Unitree supplies no training targets or candidate actions.
