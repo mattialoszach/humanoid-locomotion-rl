@@ -1,0 +1,78 @@
+"""Change only the direction of the low-speed scheduled stop lanes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING, Literal
+
+import torch
+
+from g1_stop_cohort import PHASE_WIDTH, StopCohortCommand, StopCohortCommandCfg
+from g1_stop_exposure import MIN_FORWARD_SPEED_MPS
+from g1_stop_response import FOUR_SECONDS, PHASE_BINS, PHASE_TICKS, PLANAR_LIMIT, TWO_SECONDS
+
+if TYPE_CHECKING:
+    from mjlab.envs import ManagerBasedRlEnv
+
+PRACTICE_COUNTS = ("practice_starts", "practice_completed_2s", "practice_completed_4s", "practice_late_planar_ticks")
+
+
+class ReversePracticeCommand(StopCohortCommand):
+    def __init__(self, cfg: ReversePracticeCfg, env: ManagerBasedRlEnv) -> None:
+        super().__init__(cfg, env)
+        self.direction = cfg.practice_direction
+        self.practice = self.cohort & (self.cohort_cell < PHASE_BINS)
+        self.practice_switch = torch.full_like(self.switch_step, -1)
+        self.practice_phase = torch.zeros_like(self.switch_step)
+        self.practice_counts = torch.zeros((len(PRACTICE_COUNTS), PHASE_BINS), dtype=torch.int64, device=self.device)
+
+    def _training_sample(self, env_ids: torch.Tensor, at_reset: torch.Tensor, standing: torch.Tensor) -> torch.Tensor:
+        standing = super()._training_sample(env_ids, at_reset, standing)
+        forward = self.vel_command_b[env_ids, 0]
+        low_speed_draw = (forward - 0.205) / 0.19
+        practice_speed = self.direction * (0.21 + 0.11 * low_speed_draw)
+        self.vel_command_b[env_ids, 0] = torch.where(self.practice[env_ids] & ~standing, practice_speed, forward)
+        return standing
+
+    def _record_resample(
+        self, env_ids: torch.Tensor, previous_forward: torch.Tensor, eligible: torch.Tensor,
+        stopped: torch.Tensor, standing_reset: torch.Tensor,
+    ) -> None:
+        super()._record_resample(env_ids, previous_forward, eligible, stopped, standing_reset)
+        signed_speed = self.direction * self.robot.data.root_link_lin_vel_b[env_ids, 0]
+        started = (self.practice[env_ids] & (self.command_counter[env_ids] > 0) & self.is_standing_env[env_ids]
+                   & (self.direction * previous_forward > 0) & (signed_speed >= MIN_FORWARD_SPEED_MPS))
+        phase = self._env.episode_length_buf[env_ids] % PHASE_TICKS // PHASE_WIDTH
+        self.practice_phase[env_ids] = phase
+        self.practice_switch[env_ids] = torch.where(started, self._env.common_step_counter, -1)
+        self.practice_counts[0].scatter_add_(0, phase, started.long())
+
+    def _update_metrics(self) -> None:
+        super()._update_metrics()
+        age = self._env.common_step_counter - self.practice_switch
+        active = self.practice_switch >= 0
+        events = torch.stack((active & (age == TWO_SECONDS), active & (age == FOUR_SECONDS),
+                              active & (age > TWO_SECONDS) & (self.planar_speed() >= PLANAR_LIMIT)))
+        self.practice_counts[1:].scatter_add_(1, self.practice_phase.expand(len(PRACTICE_COUNTS) - 1, -1), events.long())
+
+    def response_report(self) -> dict[str, list[int]]:
+        return {**super().response_report(), **dict(zip(PRACTICE_COUNTS, self.practice_counts.tolist(), strict=True))}
+
+
+@dataclass(kw_only=True)
+class ReversePracticeCfg(StopCohortCommandCfg):
+    practice_direction: Literal[-1, 1]
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.practice_direction not in (-1, 1):
+            raise ValueError("Practice direction must be +1 for the control or -1 for reverse.")
+
+    @classmethod
+    def from_cohort(cls, source: StopCohortCommandCfg, direction: Literal[-1, 1]) -> ReversePracticeCfg:
+        if type(source) is not StopCohortCommandCfg:
+            raise ValueError("Expected the existing phase-grid cohort configuration.")
+        return cls(**{field.name: getattr(source, field.name) for field in fields(source)}, practice_direction=direction)
+
+    def build(self, env: ManagerBasedRlEnv) -> ReversePracticeCommand:
+        return ReversePracticeCommand(self, env)

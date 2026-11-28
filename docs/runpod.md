@@ -495,7 +495,39 @@ To reproduce, use the [CPU recipe](#m6-wider-cpu-result) with a fresh `out`. Pas
 
 ### M6 reverse stop follow-up
 
-The [reverse CPU probe](commands.md#reverse-tracking-passes-settling-does-not) finds full tracking and no falls, but two late planar stops. The smallest next training test is to replace only the low-speed practice lanes of the matched cohort with phase-balanced reverse-to-zero transitions in the treatment; leave the other lanes, rewards, and actor contract unchanged. Start both short CPU arms from the exact forward-qualified checkpoint, not the old warm start. Freeze separate reverse development and holdout timings before training, track genuine incoming reverse motion and completed holds in all three phase bins, and check retention relative to the forward-qualified actor. Do not train on the native acceptance schedule or use Unitree actions. No reverse fit or GPU follow-up has run. A new save must pass all three frozen reverse trials and re-pass all frozen forward stops, restarts, standing, walking and pushes before replacing the forward baseline.
+**Hypothesis.** The [reverse CPU probe](commands.md#reverse-tracking-passes-settling-does-not) finds full tracking and no falls, but two late planar stops. Test whether practicing actual reverse-to-zero transitions improves settling without giving up any forward gate. Resume the exact forward-qualified `model_6288.pt` in both arms. Of the 90 worlds, change only the sign of the command in the 15 low-speed practice lanes (five per phase bin); both arms sample the same absolute range of 0.21–0.32 m/s. Leave the other lanes, rewards, actor inputs, schedule lengths and physics unchanged. Each fit runs 36 CPU updates with seed 42 or 43. Only the last hidden affine and output layers can move, with the existing `0.0015` raw-action RMS cap per walking and standing bank measured from the resumed parent.
+
+Freeze 9 development and 18 holdout cases with disjoint off-grid switch ticks before fitting ([bank](../artifacts/g1-training/m6-reverse-practice-v1/reverse-bank.json), SHA-256 `ae78e3fe2ea33af27fd6418845096d31caf6d4e716067662a7bbcd464c7c7181`). The training schedule uses shorter, independently drawn walking holds and does not use any evaluation cases or Unitree actions. Track genuine direction-specific starts and uninterrupted two- and four-second holds separately from passing the native settling test. Rank saves only after a completed two-second hold in each phase bin, by development passes, fewer late planar ticks and earlier iteration. The holdout is diagnostic; a replacement must pass all three frozen reverse trials and re-pass all frozen forward stops, restarts, standing, walking and pushes in the same export.
+
+**Coverage and export checks.** On November 28, 2026, all four macOS CPU fits finished within 2m43s. The reverse arms recorded 26 and 28 genuine reverse stops. They completed at least three two-second holds and two four-second holds in each phase bin. The [audit](../artifacts/g1-training/m6-reverse-practice-v1/training-audit.json), SHA-256 `c1a827b7ed40d759ed3c0042eae77895e41fe6a1739fa723b79855db1a0abd97`, verifies all 40 exports, paired runtime configs and independent maximum RMS drift of `0.0015000` walking and `0.0011259` standing. The [seven distinct selected and final exports](../artifacts/g1-training/m6-reverse-practice-v1/action-parity.json) matched checkpoint actions within `1.08e-6` on 236 observations per export, including reverse and post-switch states.
+
+**Decision: no replacement and no GPU follow-up.** The [scores and replays](commands.md#reverse-practice-does-not-clear-the-gate) show no improvement over the parent's 1/3 frozen reverse stops. The [decision report](../artifacts/g1-training/m6-reverse-practice-v1/scores/decision.json) has SHA-256 `43b7594e24645ba3be5d1a5defb860d5325f7390e90bc138489bcc7eb21f69f1`. The two reverse selections score 7/18 and 4/18 on the holdout versus 8/18 and 7/18 for their controls, and each drops two forward stops and two restarts despite meeting the walk/stand action cap. A [settling-only probe](../artifacts/g1-training/m6-reverse-practice-v1/hold-length-probe.json) also reproduced the two hard phases at shorter, phase-matched 3.4–5.4 s approaches: the parent failed all eight of those stops, while Unitree passed all eight. This does not rule out longer training, but neither a missing phase bin nor a long evaluation approach alone explains the failure.
+
+**Next CPU test.** Keep reverse exposure in both arms, add a separate matched action-retention bank from the parent's off-grid forward handoffs in both, then compare stock rewards against an early-braking reward confined to genuine reverse-to-zero transitions. The extra bank guards against the observed forward regression; only the braking reward differs between arms. Keep the frozen evaluations unchanged and freeze a new diagnostic holdout before training. Neither intervention has been fitted yet.
+
+Reproduce on CPU from the repository root with the `cpu()` wrapper above and fresh output:
+
+```sh
+root=$PWD
+run="$root/artifacts/g1-training"
+out="$run/m6-reverse-practice-repeat"
+parent="$run/m6-stop-capacity-v1/stop-cohort-penultimate-seed43/pilot/model_6288.pt"
+parent_onnx="${parent%.pt}.onnx"
+bank="$run/m6-retained-ppo-bank-v1/m5-anchor.npz"
+uv run --locked --extra policy python experiments/g1_m6_reverse_bank.py "$out/reverse-bank.json"
+(
+  cd third_party/unitree_rl_mjlab
+  for seed in 42 43; do
+    for arm in control reverse; do
+      cpu "$root/remote/check_g1_reverse_practice.py" "$arm" "$parent" "$bank" \
+        "$out/$arm-seed$seed" --seed "$seed" --reverse-bank "$out/reverse-bank.json"
+    done
+  done
+)
+cpu remote/audit_g1_reverse_practice.py "$out" "$parent" "$parent_onnx" "$bank"
+uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_score_reverse.py \
+  "$out" "$out/scores" --parent-onnx "$parent_onnx"
+```
 
 ## Artifacts and observability
 

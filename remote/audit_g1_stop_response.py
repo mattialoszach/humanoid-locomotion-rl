@@ -25,12 +25,16 @@ from g1_stop_cohort import COHORT_COUNTS, COHORT_PROTOCOL
 from g1_stop_response import CELLS, COST_NAME, COUNTS, PHASE_BINS, SPEED_BINS
 from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, OUTPUT_PARAMETERS, PENULTIMATE_PARAMETERS, REGIMES, read_bank
 from train_g1_curriculum import (
-    RETAINED_PILOT_SAVE_INTERVAL, STEPS, STOP_COHORT_ARMS, STOP_PARENT, STOP_RESPONSE_ARMS, UNITREE_REV, load_parent_state,
+    RETAINED_PILOT_SAVE_INTERVAL, STEPS, STOP_COHORT_ARMS, STOP_PARENT, STOP_RESPONSE_ARMS, UNITREE_REV,
+    ParentCheckpoint, load_parent_state,
 )
 
 SEEDS = (42, 43)
-SAVES = (*range(STOP_PARENT.iteration, STOP_PARENT.iteration + CPU_UPDATES, RETAINED_PILOT_SAVE_INTERVAL),
-         STOP_PARENT.iteration + CPU_UPDATES - 1)
+
+
+def save_iterations(parent: ParentCheckpoint) -> tuple[int, ...]:
+    last = parent.iteration + CPU_UPDATES - 1
+    return (*range(parent.iteration, last, RETAINED_PILOT_SAVE_INTERVAL), last)
 
 
 def digest(path: Path) -> str:
@@ -118,21 +122,23 @@ def anchor_actions(tensors: dict[str, np.ndarray], bank: tuple[np.ndarray, ...])
 
 
 def audit(
-    directory: Path, parent: dict, warm: dict, bank_digest: str, warm_digest: str, *, cohort: bool,
+    directory: Path, parent: dict, warm: dict, bank_digest: str, warm_digest: str | None, *, cohort: bool,
     trainable: frozenset[str] = OUTPUT_PARAMETERS, bank: tuple[np.ndarray, ...] = (),
+    parent_spec: ParentCheckpoint = STOP_PARENT,
 ) -> dict:
-    if {path.name for path in directory.glob("model_*.onnx")} != {f"model_{it}.onnx" for it in SAVES}:
+    iterations = save_iterations(parent_spec)
+    if {path.name for path in directory.glob("model_*.onnx")} != {f"model_{it}.onnx" for it in iterations}:
         raise ValueError(f"Unexpected checkpoint schedule at {directory}.")
     saves = {}
     previous_counts = np.zeros((len(COUNTS), CELLS), dtype=np.int64)
     previous_cohort = np.zeros((len(COHORT_COUNTS), CELLS), dtype=np.int64)
     baseline = anchor_actions(warm, bank) if bank else ()
-    for iteration in SAVES:
+    for iteration in iterations:
         checkpoint = directory / f"model_{iteration}.pt"
         export = checkpoint.with_suffix(".onnx")
         state = torch.load(checkpoint, map_location="cpu", weights_only=True)
         info = state["infos"]
-        counter = STOP_PARENT.counter + (iteration - STOP_PARENT.iteration + 1) * STEPS
+        counter = parent_spec.counter + (iteration - parent_spec.iteration + 1) * STEPS
         if state["iter"] != iteration or info["env_state"]["common_step_counter"] != counter:
             raise ValueError(f"Unexpected step counter at {checkpoint}.")
         actor = state["actor_state_dict"]
@@ -157,7 +163,7 @@ def audit(
             if not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 and abs(value - rms[name]) <= 1e-6
                        for name, value in measured.items()):
                 raise ValueError(f"Independent anchor action RMS mismatch at {checkpoint}: {measured} vs {rms}.")
-            if iteration == SAVES[-1] and any(np.array_equal(tensors[name], warm[name]) for name in trainable):
+            if iteration == iterations[-1] and any(np.array_equal(tensors[name], warm[name]) for name in trainable):
                 raise ValueError(f"At least one permitted tensor did not move from the warm start at {checkpoint}.")
         counts = np.array([coverage[name] for name in COUNTS])
         if (counts.shape != previous_counts.shape or (counts < previous_counts).any()
@@ -212,6 +218,7 @@ def main() -> None:
     bank = read_bank(args.bank, args.bank_sha256) if args.capacity else ()
     worlds = COHORT_WORLDS if cohort else WIDE_RESPONSE_WORLDS if args.wide else RESPONSE_WORLDS
     arms = CAPACITY_ARMS if args.capacity else STOP_COHORT_ARMS if cohort else STOP_RESPONSE_ARMS
+    iterations = save_iterations(STOP_PARENT)
     runs = {}
     for seed in SEEDS:
         names = [f"{arm}-seed{seed}" for arm in arms]
@@ -223,7 +230,7 @@ def main() -> None:
                                trainable=trainable, bank=bank)
             if args.capacity:
                 runs[name]["trainable"] = sorted(trainable)
-        first = f"model_{SAVES[0]}.onnx"
+        first = f"model_{iterations[0]}.onnx"
         if not args.capacity and len({runs[name]["saves"][first]["onnx_sha256"] for name in names}) != 1:
             raise ValueError(f"The matched first exports must be identical (seed {seed}).")
     report = {"unitree_revision": UNITREE_REV, "worlds": worlds, "parent_sha256": STOP_PARENT.sha256, "warm_sha256": warm_digest,
@@ -250,7 +257,7 @@ def main() -> None:
         report["cohort_protocol"] = COHORT_PROTOCOL
     with (args.root / "training-audit.json").open("x") as stream:
         stream.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
-    print(f"Verified {len(runs) * len(SAVES)} checkpoint/export pairs and exact paired runtime YAML differences.")
+    print(f"Verified {len(runs) * len(iterations)} checkpoint/export pairs and exact paired runtime YAML differences.")
 
 
 if __name__ == "__main__":

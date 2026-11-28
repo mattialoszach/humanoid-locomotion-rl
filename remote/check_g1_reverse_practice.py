@@ -1,0 +1,78 @@
+"""Resume the forward-qualified native checkpoint in a bounded CPU-only pair."""
+
+from argparse import ArgumentParser
+from hashlib import sha256
+import os
+from pathlib import Path
+from shutil import copyfile
+
+from check_g1_walk_retention import COHORT_WORLDS, CPU_UPDATES
+from train_g1_curriculum import (
+    RETAINED_PILOT_SAVE_INTERVAL, TASK, ParentCheckpoint, configure, load_parent_state, register_resume_task,
+    require_unitree_checkout,
+)
+
+PARENT = ParentCheckpoint(
+    "m6-forward-qualified", 6288, 151_128, "9127e0980adfda7905f7e78ec4d47e8da5b76eb6cd91d00f265b39c22de35ea7",
+)
+PARENT_ONNX_SHA256 = "bbadbacd59d7f23ddd96c39f0098cf024a3293a1a05dc3b4143513697c9e680a"
+BANK_SHA256 = "ced78b99dfb8188080c304a2b825f3849c394efc12b46ab573aa49385fc2b69b"
+REVERSE_BANK_SHA256 = "ae78e3fe2ea33af27fd6418845096d31caf6d4e716067662a7bbcd464c7c7181"
+SEEDS = (42, 43)
+ARMS = ("control", "reverse")
+
+
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("arm", choices=ARMS)
+    parser.add_argument("parent", type=Path)
+    parser.add_argument("bank", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--reverse-bank", type=Path, required=True)
+    parser.add_argument("--seed", type=int, choices=SEEDS, required=True)
+    parser.add_argument("--smoke", action="store_true")
+    args = parser.parse_args()
+    if sha256(args.reverse_bank.read_bytes()).hexdigest() != REVERSE_BANK_SHA256:
+        raise ValueError("Freeze and verify the reverse evaluation bank before fitting.")
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    require_unitree_checkout()
+
+    import mjlab.tasks
+    import src.tasks
+    import torch
+    from scripts.train import TrainConfig, run_train
+
+    from g1_reverse_practice import ReversePracticeCfg
+    from g1_walk_retention import OUTPUT_PARAMETERS, PENULTIMATE_PARAMETERS
+
+    if torch.cuda.is_available():
+        raise RuntimeError("This comparison must run on CPU.")
+    torch.set_num_threads(1)
+    parent = load_parent_state(args.parent, PARENT)
+    cfg = TrainConfig.from_task(TASK)
+    configure(cfg, "stop-cohort-control", f"cpu-practice-{args.arm}")
+    cfg.env.commands["twist"] = ReversePracticeCfg.from_cohort(cfg.env.commands["twist"], -1 if args.arm == "reverse" else 1)
+    cfg.env.seed = cfg.agent.seed = args.seed
+    cfg.env.scene.num_envs = 6 if args.smoke else COHORT_WORLDS
+    cfg.agent.max_iterations = 1 if args.smoke else CPU_UPDATES
+    cfg.agent.save_interval = RETAINED_PILOT_SAVE_INTERVAL
+    cfg.agent.load_run = f"^{PARENT.run}$"
+    cfg.agent.load_checkpoint = rf"^model_{PARENT.iteration}\.pt$"
+    parent_dir = args.output / PARENT.run
+    parent_dir.mkdir(parents=True, exist_ok=False)
+    copyfile(args.parent, parent_dir / f"model_{PARENT.iteration}.pt")
+    run = args.output / "pilot"
+    run_train(register_resume_task(cfg, (args.bank, BANK_SHA256), penultimate=True), cfg, run)
+    final = torch.load(run / f"model_{PARENT.iteration + cfg.agent.max_iterations - 1}.pt", weights_only=True)
+    actor, original = (state["actor_state_dict"] for state in (final, parent))
+    changed = {name for name in actor if not torch.equal(actor[name], original[name])}
+    if changed != OUTPUT_PARAMETERS | PENULTIMATE_PARAMETERS:
+        raise ValueError(f"Unexpected changed actor parameters: {changed}.")
+    info = final["infos"]
+    if info["env_state"]["common_step_counter"] != PARENT.counter + cfg.agent.max_iterations * cfg.agent.num_steps_per_env:
+        raise ValueError("Resume did not advance the expected number of steps.")
+    print(f"Verified final actor, retention, and scheduled practice: {info['walk_retention']} {info['stop_response']}")
+
+
+if __name__ == "__main__":
+    main()

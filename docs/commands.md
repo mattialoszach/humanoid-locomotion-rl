@@ -248,7 +248,23 @@ The [ONNX](../artifacts/g1-training/m6-stop-capacity-v1/stop-cohort-penultimate-
 
 Run `uv run --locked --extra policy python experiments/g1_m6_axes.py reverse OUTPUT --candidate ONNX SHA256` with the forward baseline above. Exit 1 with a report means at least one gate failed.
 
+### Reverse practice does not clear the gate
+
+The [matched two-seed CPU comparison](runpod.md#m6-reverse-stop-follow-up) replaced only the direction in 15 low-speed training worlds. No export cleared the frozen reverse gate: all 120 native reverse trials finished upright and met active tracking (worst RMSE 0.0964 m/s), yet no save passed more than 1/3 stops. Across 40 saves, the 10.60 s switch scored 0/40 (fastest settling 3.28 s), 10.80 s scored 2/40, and 11.00 s scored 11/40. The deadline remains 2.00 s.
+
+| Export | Frozen reverse | Reverse development | Reverse holdout | Nominal + shifted forward stops | Forward restarts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Forward parent | 1/3 | 5/9 | 7/18 | 9/9 + 9/9 | 18/18 |
+| Control 42 `model_6304` | 1/3 | 5/9 | 8/18 | 9/9 + 9/9 | 18/18 |
+| Reverse 42 `model_6308` | 0/3 | 4/9 | 7/18 | 8/9 + 8/9 | 16/18 |
+| Control 43 `model_6323` | 0/3 | 5/9 | 7/18 | 9/9 + 8/9 | 18/18 |
+| Reverse 43 `model_6308` | 0/3 | 3/9 | 4/18 | 8/9 + 8/9 | 16/18 |
+
+The four rows after the parent are the development selections, not replacements. Both reverse selections lost forward stops and restarts; the only selection keeping every earlier gate was control seed 42. The [decision report](../artifacts/g1-training/m6-reverse-practice-v1/scores/decision.json) records the full gates. The forward parent remains the baseline.
+
+The 16 s [10.60 s switch clip](../artifacts/g1-training/m6-reverse-practice-v1/matched-seed42-reverse-10.60.mp4) ([provenance](../artifacts/g1-training/m6-reverse-practice-v1/matched-seed42-reverse-10.60.json)) and [10.80 s switch clip](../artifacts/g1-training/m6-reverse-practice-v1/matched-seed43-reverse-10.80.mp4) ([provenance](../artifacts/g1-training/m6-reverse-practice-v1/matched-seed43-reverse-10.80.json)) show the parent, comparison reference, and selected and final saves under the same −0.25 m/s → zero command. Scores, not clips, determine acceptance.
+
 ### Plan for the remaining M6 commands
 
-1. **Fix reverse settling.** [Test reverse stop exposure on CPU](runpod.md#m6-reverse-stop-follow-up), starting from the forward-qualified actor. Require 3/3 reverse stops and all earlier forward, standing and push gates in the same export. Only then score lateral and turning one axis at a time with the isolated-axis protocol.
+1. **Fix reverse settling.** Keep the forward-qualified actor as the parent. Do not repeat the exposure-only fit. A [targeted CPU comparison](runpod.md#m6-reverse-stop-follow-up) should guard forward transition behavior and test a signal that rewards earlier braking after reverse. Require 3/3 reverse stops and all earlier forward, standing and push gates in the same export. Only then score lateral and turning one axis at a time with the isolated-axis protocol.
 2. **Accept one command-conditioned actor after cross-mode regression.** One set of learned weights and one normalizer handle all commands. Multiple actors in one export do not qualify. Require all previous gates and the new transitions, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. Unitree supplies no training targets or candidate actions.
