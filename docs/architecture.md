@@ -51,7 +51,7 @@ The raw preview scene is an independent, first-step instrument, not the lower ro
 | 4 Official baseline | Complete. Bundled ONNX passed [two-second native parity](official-baseline.md#native-mujoco-playback). The 6,256-update checkpoint came from a run that restored the parent's adaptive rate. Its export passed the frozen native forward gate at +0.25, +0.50 and +0.75 m/s. [Scored results](official-baseline.md#adaptive-resume-m4-result) |
 | 5 Standing | Complete for the flat-ground gates. The [6,288-update control checkpoint](standing.md#fast-forward-pilot-and-m5-acceptance) passed M4 walking and M5 standing, plus both extra speeds and all 20 shifted-heading pushes. Keep it as the M5 baseline. |
 | 6 Unified commands | Complete for nominal flat-ground simulation. A [single trained actor](commands.md#unified-policy-passes-the-frozen-m6-gate) preserves all earlier gates and passes 3/3 reverse, 6/6 lateral, 6/6 turn and 100/100 frozen cross-mode episodes. Unitree is a benchmark only. |
-| 7 Robustness | Evaluate held-out seeds, pushes, state perturbations, friction, mass, actuator and sensor variation. Measure losses in performance versus nominal; no rough terrain in V1. |
+| 7 Robustness | Complete: [800 paired CPU trials](robustness.md#results) passed the nominal and standing-push gates and quantified failures under mass, actuator, sensor and combined variation. No new training or rough terrain. |
 | 8 Local inference | Load the policy bundle on CPU; add keyboard/programmatic commands, telemetry, reset/perturbations and optional video. Pass numerics and evaluation gates without RunPod access. |
 
 ```text

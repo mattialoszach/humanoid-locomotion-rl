@@ -39,8 +39,8 @@ class Episode:
     command: tuple[float, float, float]
 
 
-def schedule() -> tuple[Episode, ...]:
-    rng = np.random.default_rng(SEED)
+def schedule(*, seed: int = SEED) -> tuple[Episode, ...]:
+    rng = np.random.default_rng(seed)
     result = []
     for mode in MODES:
         headings = rng.uniform(-pi, pi, EPISODES_PER_MODE)

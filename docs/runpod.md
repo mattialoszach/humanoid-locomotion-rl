@@ -621,6 +621,10 @@ Hypothesis: the positive-turn gate is limited by yaw-rate variation, not the abi
 
 To reproduce the CPU fit, run `uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_turn_feedback.py OUTPUT --actor PARENT_ONNX PARENT_SHA256`. For the paired weights-only checkpoint and action comparison, run `remote/package_g1_turn_feedback.py --actor ONNX SHA256 --parent PARENT_ONNX PARENT_SHA256 --checkpoint CHECKPOINT --report REPORT` in the same isolated CPU environment as the distillation fit. The packaging check reproduces the ONNX bytes and compares the checkpoint on 500 native observations across all five modes (max action error `1.43e-6`, zero-yaw difference `0`). This is not a PPO-resume checkpoint. See the [acceptance manifest](../experiments/g1_m6_acceptance.json) for source and artifact checksums and the [final native scores](commands.md#unified-policy-passes-the-frozen-m6-gate). No GPU or paid compute was used for this final fit or acceptance.
 
+## M7 robustness on CPU
+
+The [paired sweep](robustness.md) verifies the accepted M6 ONNX and nominal reference, then measures seven perturbed conditions against a fresh nominal bank. No policy was retrained and no Pod was started. Use the reverse/lateral failures under mass, gain and calibration variation to motivate a separate future training proposal, not to retune against this holdout.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.

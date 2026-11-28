@@ -1,6 +1,6 @@
 # Milestone 1: The G1 model and what the preview measures
 
-Use the 29-actuator, no-articulated-hand G1 from [Unitree RL MJLab, `1425b15`](https://github.com/unitreerobotics/unitree_rl_mjlab/tree/1425b15f73bd4095f0df53709d7c389c3eb9e790/src/assets/robots/unitree_g1). It matches the `Unitree-G1-Flat` baseline's anatomy and 29-action policy output. The alternate 23-actuator model would reduce action dimensionality but would change the actor, motor mapping and joint mobility. A Menagerie variant or an Isaac USD is a different model, not a substitution. The project does not mirror upstream XML/meshes in Git or alter their physical parameters.
+Use the 29-actuator, no-articulated-hand G1 from [Unitree RL MJLab, `1425b15`](https://github.com/unitreerobotics/unitree_rl_mjlab/tree/1425b15f73bd4095f0df53709d7c389c3eb9e790/src/assets/robots/unitree_g1). It matches the `Unitree-G1-Flat` baseline's anatomy and 29-action policy output. The alternate 23-actuator model would reduce action dimensionality but would change the actor, motor mapping and joint mobility. A Menagerie variant or an Isaac USD is a different model, not a substitution. The project does not mirror upstream XML/meshes in Git or edit the pinned nominal scene. [M7 stress tests](robustness.md#frozen-protocol) vary explicitly named parameters in memory only.
 
 ## What was verified
 

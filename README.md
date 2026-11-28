@@ -4,6 +4,8 @@ A simulation-only research project to teach a 29-actuator Unitree G1 to stand, r
 
 **M6 unified commands passed.** One [accepted actor](docs/commands.md#unified-policy-passes-the-frozen-m6-gate) preserves the prior walking, standing and push gates and passes all 18 forward stops, 18 forward restarts, 3 reverse stops, 6 lateral stops and 6 turns. The same actor passes all 100 frozen cross-mode episodes on native MuJoCo CPU. See the [acceptance manifest](experiments/g1_m6_acceptance.json) for checksummed artifacts. Unitree is a comparison benchmark only.
 
+**M7 robustness measured.** The actor passed 100/100 new nominal episodes and 20/20 held-out standing pushes. Reverse and lateral stops were less reliable under changes to mass, actuator gains, and sensor calibration. See the [800-trial CPU sweep](docs/robustness.md#results).
+
 ## Training progress
 
 ![Nine stages of G1 training, from early falls to forward walking, alongside the original Unitree policy](docs/media/g1-learning-progress.gif)
