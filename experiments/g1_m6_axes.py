@@ -51,7 +51,7 @@ class AxisRun(NativePolicyRun):
         self._reset(TRIAL_SECONDS, case.command)
 
 
-def signed_speed(run: NativePolicyRun, axis: Axis, rotation: np.ndarray) -> float:
+def signed_speed(run: NativePolicyRun, axis: Axis | Literal["forward"], rotation: np.ndarray) -> float:
     if axis == "turn":
         return float(run.data.qvel[5])
     mujoco.mju_quat2Mat(rotation, run.data.qpos[3:7])

@@ -503,7 +503,7 @@ Freeze 9 development and 18 holdout cases with disjoint off-grid switch ticks be
 
 **Decision: no replacement and no GPU follow-up.** The [scores and replays](commands.md#reverse-practice-does-not-clear-the-gate) show no improvement over the parent's 1/3 frozen reverse stops. The [decision report](../artifacts/g1-training/m6-reverse-practice-v1/scores/decision.json) has SHA-256 `43b7594e24645ba3be5d1a5defb860d5325f7390e90bc138489bcc7eb21f69f1`. The two reverse selections score 7/18 and 4/18 on the holdout versus 8/18 and 7/18 for their controls, and each drops two forward stops and two restarts despite meeting the walk/stand action cap. A [settling-only probe](../artifacts/g1-training/m6-reverse-practice-v1/hold-length-probe.json) also reproduced the two hard phases at shorter, phase-matched 3.4–5.4 s approaches: the parent failed all eight of those stops, while Unitree passed all eight. This does not rule out longer training, but neither a missing phase bin nor a long evaluation approach alone explains the failure.
 
-**Next CPU test.** Keep reverse exposure in both arms, add a separate matched action-retention bank from the parent's off-grid forward handoffs in both, then compare stock rewards against an early-braking reward confined to genuine reverse-to-zero transitions. The extra bank guards against the observed forward regression; only the braking reward differs between arms. Keep the frozen evaluations unchanged and freeze a new diagnostic holdout before training. Neither intervention has been fitted yet.
+For the braking follow-up, see [targeted reverse braking on CPU](#m6-targeted-reverse-braking-on-cpu).
 
 Reproduce on CPU from the repository root with the `cpu()` wrapper above and fresh output:
 
@@ -528,6 +528,32 @@ cpu remote/audit_g1_reverse_practice.py "$out" "$parent" "$parent_onnx" "$bank"
 uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_score_reverse.py \
   "$out" "$out/scores" --parent-onnx "$parent_onnx"
 ```
+
+### M6 targeted reverse braking on CPU
+
+**Hypothesis.** Preserve forward stop and restart behavior directly instead of relying on the walk/stand anchor as a proxy. The [transition bank](../artifacts/g1-training/m6-reverse-braking-v1/forward-transitions.json) records 150 policy ticks after each handoff across 12 off-grid forward stop/restart cases from the forward-qualified parent. Both new arms retain the same `0.0015` action-RMS cap separately on all four regimes, with 1,800 observations per new regime. The reverse exposure, start checkpoint, 90 worlds, seeds 42/43, update cap and policies' 98 inputs/29 actions stay unchanged across the pair.
+
+The treatment alone incurs a planar-speed cost for the first four seconds after a genuine reverse-to-zero start. The weight is `-2.0`, scaled by upstream `dt`. The cost uses `speed² / (speed² + 0.10²)` and linearly decays to zero so there is more incentive to brake early than late. Use the training-only signed trigger, not an extra observation or an inference branch. The [fresh reverse bank](../artifacts/g1-training/m6-reverse-braking-v1/reverse-bank.json) is disjoint from both earlier banks and the frozen reverse switch ticks (SHA-256 `223dfa2a09630d7c06323fc32053960164f33438a660e25114719e6c02fd009e`).
+
+**Coverage and checks.** The [audit](../artifacts/g1-training/m6-reverse-braking-v1/training-audit.json) (SHA-256 `1cc2039360fd0eb487e44505bb861180fa532aeffbd1d6988233c26d6ca7335b`) verifies all 40 exports, paired configs and bit-identical actor tensors before exposure. The two treatment runs logged a negative braking contribution and completed a genuine two-second hold in each bin. Both seed-43 arms missed a four-second hold in one phase; the short fits do not rule out longer training. The four per-regime maximum action RMS differences from the parent were `0.001338` walking, `0.000713` standing, `0.001500` stopping and `0.001499` restarting. [Seven selected and final exports](../artifacts/g1-training/m6-reverse-braking-v1/action-parity.json) matched their checkpoints within `1.32e-6` on 236 observations each.
+
+**Decision: reverse remains open on CPU.** The [native scores](commands.md#targeted-braking-preserves-forward-but-not-reverse) show that one braking save retained all prior gates, but neither seed improved the frozen reverse pass count and the off-grid holdout showed no consistent gain. The [decision report](../artifacts/g1-training/m6-reverse-braking-v1/scores/decision.json) is SHA-256 `f9cfadf5f4f2f3b5c0807395b12c3b8c9a1c0aca20d127275a7893f0d7af9b10`.
+
+**Check whether the action cap hid a gain.** In a separate diagnostic, apply `parent + scale × (braking − matched control)` on the four trainable tensors at iterations 6312 and 6323 for each seed. Score scales 1, 2, 4, 8 and 16 on development, then run a seed's best export on the frozen and fresh holdout gates only if it beats the parent on development. Once the rollouts diverge, this difference includes downstream training effects; it is not an isolated braking gradient. The [scale report](../artifacts/g1-training/m6-reverse-braking-v1/scale-probe-native/decision.json) (SHA-256 `319ef2cb8dacb64a417c4013e3a07c3d4f10a748b511ac46112005a025ee7cb8`) confirms the seed-42 8× direction improves the fresh reverse holdout from 5/18 to 9/18 but still passes only 1/3 frozen reverse, and drops to 9/18 forward stops and 6/18 restarts. Seed 43 has no comparable gain. The scale probe produces diagnostic ONNX exports, not resumable training checkpoints.
+
+**No GPU recommendation yet.** All four fits took less than three minutes of CPU training each. More of the same update, or globally increasing the cap, is not justified by this result. A further CPU test should concentrate actual zero-hold samples around reverse transitions with complete phase coverage while holding the validated forward handoff bank fixed. Require repeatable gains on fresh development and holdout cases without forward regressions before considering a larger training budget.
+
+To reproduce, use the preceding recipe with fresh output, add `--braking` to the reverse bank builder, and replace the arms with `control` and `braking`. Generate the transition bank before fitting:
+
+```sh
+uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_forward_transition_bank.py \
+  "$parent_onnx" "$out/forward-transitions.npz"
+transition_sha=$(shasum -a 256 "$out/forward-transitions.npz" | cut -d ' ' -f 1)
+```
+
+Pass `--transition-bank "$out/forward-transitions.npz" "$transition_sha"` to each fit and to the audit. The scorer verifies the protocol and uses the same native gates. The fixed forward-transition bank produced SHA-256 `fc5cfd7934f5fb552ebd08e2746e0d9e147d7184555a662cc256f2627bf02a21` in this run.
+
+Run the diagnostic with `uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_braking_scale_probe.py "$out" "$out/scale-probe" --parent-onnx "$parent_onnx"`.
 
 ## Artifacts and observability
 

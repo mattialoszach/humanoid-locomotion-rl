@@ -23,7 +23,9 @@ from check_g1_walk_retention import (
 )
 from g1_stop_cohort import COHORT_COUNTS, COHORT_PROTOCOL
 from g1_stop_response import CELLS, COST_NAME, COUNTS, PHASE_BINS, SPEED_BINS
-from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, OUTPUT_PARAMETERS, PENULTIMATE_PARAMETERS, REGIMES, read_bank
+from g1_walk_retention import (
+    ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, OUTPUT_PARAMETERS, PENULTIMATE_PARAMETERS, REGIMES, TRANSITION_REGIMES, read_bank,
+)
 from train_g1_curriculum import (
     RETAINED_PILOT_SAVE_INTERVAL, STEPS, STOP_COHORT_ARMS, STOP_PARENT, STOP_RESPONSE_ARMS, UNITREE_REV,
     ParentCheckpoint, load_parent_state,
@@ -124,7 +126,7 @@ def anchor_actions(tensors: dict[str, np.ndarray], bank: tuple[np.ndarray, ...])
 def audit(
     directory: Path, parent: dict, warm: dict, bank_digest: str, warm_digest: str | None, *, cohort: bool,
     trainable: frozenset[str] = OUTPUT_PARAMETERS, bank: tuple[np.ndarray, ...] = (),
-    parent_spec: ParentCheckpoint = STOP_PARENT,
+    parent_spec: ParentCheckpoint = STOP_PARENT, transition_digest: str | None = None,
 ) -> dict:
     iterations = save_iterations(parent_spec)
     if {path.name for path in directory.glob("model_*.onnx")} != {f"model_{it}.onnx" for it in iterations}:
@@ -133,6 +135,7 @@ def audit(
     previous_counts = np.zeros((len(COUNTS), CELLS), dtype=np.int64)
     previous_cohort = np.zeros((len(COHORT_COUNTS), CELLS), dtype=np.int64)
     baseline = anchor_actions(warm, bank) if bank else ()
+    regimes = (*REGIMES, *TRANSITION_REGIMES) if transition_digest else REGIMES
     for iteration in iterations:
         checkpoint = directory / f"model_{iteration}.pt"
         export = checkpoint.with_suffix(".onnx")
@@ -153,13 +156,14 @@ def audit(
         retained, coverage = info["walk_retention"], info["stop_response"]
         rms = retained["action_rms"]
         if (retained["bank_sha256"] != bank_digest or retained["start_sha256"] != warm_digest
+                or retained.get("transition_sha256") != transition_digest
                 or retained["rms_limit"] != ANCHOR_RMS_LIMIT or retained["damping"] != ANCHOR_DAMPING
-                or set(rms) != set(REGIMES) or not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 for value in rms.values())):
+                or set(rms) != set(regimes) or not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 for value in rms.values())):
             raise ValueError(f"Invalid retention metadata at {checkpoint}.")
         if bank:
             actions = anchor_actions(tensors, bank)
             measured = {name: float((action - start).square().mean().sqrt()) for name, action, start in
-                        zip(REGIMES, actions, baseline, strict=True)}
+                        zip(regimes, actions, baseline, strict=True)}
             if not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 and abs(value - rms[name]) <= 1e-6
                        for name, value in measured.items()):
                 raise ValueError(f"Independent anchor action RMS mismatch at {checkpoint}: {measured} vs {rms}.")

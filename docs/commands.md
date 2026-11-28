@@ -264,7 +264,25 @@ The four rows after the parent are the development selections, not replacements.
 
 The 16 s [10.60 s switch clip](../artifacts/g1-training/m6-reverse-practice-v1/matched-seed42-reverse-10.60.mp4) ([provenance](../artifacts/g1-training/m6-reverse-practice-v1/matched-seed42-reverse-10.60.json)) and [10.80 s switch clip](../artifacts/g1-training/m6-reverse-practice-v1/matched-seed43-reverse-10.80.mp4) ([provenance](../artifacts/g1-training/m6-reverse-practice-v1/matched-seed43-reverse-10.80.json)) show the parent, comparison reference, and selected and final saves under the same −0.25 m/s → zero command. Scores, not clips, determine acceptance.
 
+### Targeted braking preserves forward but not reverse
+
+The [braking comparison](runpod.md#m6-targeted-reverse-braking-on-cpu) added a training-only braking cost and measured forward handoff retention directly. All 120 frozen reverse trials finished upright with active tracking (worst RMSE 0.0957 m/s). Of the 40 exports, none settled by the 2.00 s deadline at either of the two hard switches: fastest at 10.60 s was 3.30 s; fastest at 10.80 s was 2.68 s. No export passed more than 1/3 frozen reverse stops.
+
+| Development selection | Frozen reverse | Reverse development | Fresh reverse holdout | Forward stops | Forward restarts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Forward parent | 1/3 | 1/9 | 5/18 | 18/18 | 18/18 |
+| Control 42 `model_6300` | 1/3 | 4/9 | 6/18 | 16/18 | 18/18 |
+| Braking 42 `model_6323` | 1/3 | 4/9 | 3/18 | 18/18 | 18/18 |
+| Control 43 `model_6304` | 0/3 | 3/9 | 5/18 | 18/18 | 18/18 |
+| Braking 43 `model_6320` | 0/3 | 2/9 | 6/18 | 18/18 | 18/18 |
+
+The [10.60 s switch clip](../artifacts/g1-training/m6-reverse-braking-v1/matched-seed42-reverse-10.60.mp4) ([provenance](../artifacts/g1-training/m6-reverse-braking-v1/matched-seed42-reverse-10.60.json)) and the [10.80 s switch clip](../artifacts/g1-training/m6-reverse-braking-v1/matched-seed43-reverse-10.80.mp4) ([provenance](../artifacts/g1-training/m6-reverse-braking-v1/matched-seed43-reverse-10.80.json)) show 16 s of matched native playback on the same command. The original forward parent remains the baseline.
+
+In a separate 20-export [scale diagnostic](runpod.md#m6-targeted-reverse-braking-on-cpu), the best seed-42 result settled sooner at the 10.80 s switch (1.44 s versus 2.70 s for the parent) but missed the 10.60 s and 11.00 s switches and regressed forward behavior. Extra update size did not produce a qualifying actor. Lateral, turning and the 100-case bank remain unscored for candidates.
+
 ### Plan for the remaining M6 commands
 
-1. **Fix reverse settling.** Keep the forward-qualified actor as the parent. Do not repeat the exposure-only fit. A [targeted CPU comparison](runpod.md#m6-reverse-stop-follow-up) should guard forward transition behavior and test a signal that rewards earlier braking after reverse. Require 3/3 reverse stops and all earlier forward, standing and push gates in the same export. Only then score lateral and turning one axis at a time with the isolated-axis protocol.
+1. **Fix reverse settling.** Keep the forward-qualified actor as the parent. Require 3/3 reverse stops and all earlier forward, standing and push gates in the same export. Only then score lateral and turning one axis at a time with the isolated-axis protocol.
 2. **Accept one command-conditioned actor after cross-mode regression.** One set of learned weights and one normalizer handle all commands. Multiple actors in one export do not qualify. Require all previous gates and the new transitions, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. Unitree supplies no training targets or candidate actions.
+
+**Frozen cross-mode protocol.** `m6-v1-cross-mode-v1` fixes 20 episodes per mode with seeded reset headings, balanced lateral and turn signs, and moving-to-zero switches at 11.60–14.90 s (disjoint from the isolated-axis and reverse-bank ticks). It keeps the 10 s active window and requires a quiet final 2 s with no fall. Report all 100 episodes, including failures, at least 90% survival overall, pooled active RMSE by mode, and at least 18/20 complete quiet and tracking passes per mode. The [100-case bank](../artifacts/g1-training/m6-reverse-braking-v1/v1-cross-mode.json) was frozen before scoring new candidates (SHA-256 `0e2087be94f48e6b5da4805962917149c7540108ce40862204f048d03128b464`). Use `uv run --locked --extra policy python experiments/g1_m6_cross_mode.py BANK --candidate ONNX SHA256 --output REPORT` only after the same export passes the isolated gates. `--freeze` regenerates the bank without a candidate.

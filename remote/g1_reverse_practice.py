@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from mjlab.envs import ManagerBasedRlEnv
 
 PRACTICE_COUNTS = ("practice_starts", "practice_completed_2s", "practice_completed_4s", "practice_late_planar_ticks")
+BRAKING_COST = "reverse_braking"
+BRAKING_WEIGHT = -2.0
 
 
 class ReversePracticeCommand(StopCohortCommand):
@@ -76,3 +78,14 @@ class ReversePracticeCfg(StopCohortCommandCfg):
 
     def build(self, env: ManagerBasedRlEnv) -> ReversePracticeCommand:
         return ReversePracticeCommand(self, env)
+
+
+def reverse_braking_cost(env: ManagerBasedRlEnv, command_name: str) -> torch.Tensor:
+    command = env.command_manager.get_term(command_name)
+    if not isinstance(command, ReversePracticeCommand) or command.direction != -1:
+        raise ValueError("Reverse braking requires the reverse practice schedule.")
+    age = env.common_step_counter - command.practice_switch
+    active = (command.practice_switch >= 0) & (age > 0)
+    squared_speed = command.planar_speed().square()
+    margin_cost = squared_speed / (squared_speed + PLANAR_LIMIT**2)
+    return torch.where(active, margin_cost * (1 - (age - 1) / FOUR_SECONDS).clamp(0, 1), 0)

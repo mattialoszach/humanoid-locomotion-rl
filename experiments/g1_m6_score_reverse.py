@@ -11,7 +11,7 @@ from onnxruntime import InferenceSession
 from g1_m6_axes import TRIAL_SECONDS, AxisCase, AxisRun, measure, suite
 from g1_m6_restart import SCHEDULE as RESTART_SCHEDULE, measure as measure_restart, report as restart_report
 from g1_m6_retention import SHIFTED_SCHEDULE, reference_scores, score
-from g1_m6_reverse_bank import PROTOCOL, schedule
+from g1_m6_reverse_bank import BRAKING_PROTOCOL, PROTOCOL, schedule
 from g1_m6_score_stop_response import write_json
 from g1_m6_zero_twist import guard
 from humanoid_learning.native_policy import DEFAULT_BUNDLE, NativePolicyRun
@@ -110,9 +110,11 @@ def main() -> None:
     bank_bytes = (args.root / "reverse-bank.json").read_bytes()
     bank = json.loads(bank_bytes)
     audit = json.loads((args.root / "training-audit.json").read_bytes())
-    if (bank != schedule() or audit["protocol"] != PROTOCOL
+    protocol = audit["protocol"]
+    arms = ("control", "braking" if protocol == BRAKING_PROTOCOL else "reverse")
+    if (protocol not in (PROTOCOL, BRAKING_PROTOCOL) or bank != schedule(protocol)
             or audit["reverse_bank_sha256"] != sha256(bank_bytes).hexdigest()
-            or set(audit["runs"]) != {f"{arm}-seed{seed}" for arm in ("control", "reverse") for seed in (42, 43)}):
+            or set(audit["runs"]) != {f"{arm}-seed{seed}" for arm in arms for seed in (42, 43)}):
         raise ValueError("Unexpected frozen reverse bank or audit.")
     development, holdout = to_cases(bank["development"]), to_cases(bank["holdout"])
     official = load_official_actor(DEFAULT_POLICY)
@@ -129,7 +131,7 @@ def main() -> None:
                          "development": measure_bank(parent, development), "holdout": measure_bank(parent, holdout)}
         results = {name: job.result() for name, job in jobs.items()}
     passing = [f"{name}/{save}" for name, run in results.items() for save in run["passed"]]
-    write_json(args.output / "decision.json", {"protocol": PROTOCOL, "reverse_bank_sha256": audit["reverse_bank_sha256"],
+    write_json(args.output / "decision.json", {"protocol": protocol, "reverse_bank_sha256": audit["reverse_bank_sha256"],
                "passing": passing, "official_parity": parity, "parent": parent_report, "official": official_report, "runs": results})
     print(f"Exports passing reverse and all prior gates: {passing}", flush=True)
 

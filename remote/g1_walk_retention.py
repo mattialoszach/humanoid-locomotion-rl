@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 ANCHOR_RMS_LIMIT = 0.0015
 ANCHOR_DAMPING = 32.0
 REGIMES = ("walking", "standing")
+TRANSITION_REGIMES = ("stopping", "restarting")
 OUTPUT_PARAMETERS = frozenset(("mlp.6.weight", "mlp.6.bias"))
 PENULTIMATE_PARAMETERS = frozenset(("mlp.4.weight", "mlp.4.bias"))
 
@@ -37,21 +38,33 @@ def anchor_damping(grams: list[torch.Tensor]) -> torch.Tensor:
     return torch.linalg.solve(identity + ANCHOR_DAMPING * mean / mean.diag().mean(), identity).float()
 
 
-def read_bank(path: Path, expected_sha256: str) -> tuple[np.ndarray, ...]:
+def read_observations(path: Path, expected_sha256: str, regimes: tuple[str, ...]) -> tuple[np.ndarray, ...]:
     payload = path.read_bytes()
     if sha256(payload).hexdigest() != expected_sha256:
-        raise ValueError("Walking retention bank checksum mismatch.")
+        raise ValueError("Retention bank checksum mismatch.")
     with np.load(BytesIO(payload), allow_pickle=False) as bank:
-        if set(bank.files) != set(REGIMES):
-            raise ValueError("Expected a walking and a standing observation bank.")
-        observations = tuple(bank[name] for name in REGIMES)
-    for name, regime in zip(REGIMES, observations, strict=True):
+        if set(bank.files) != set(regimes):
+            raise ValueError(f"Expected observation regimes {regimes}.")
+        observations = tuple(bank[name] for name in regimes)
+    for name, regime in zip(regimes, observations, strict=True):
         if (regime.ndim != 2 or regime.shape[1] != 98 or regime.shape[0] < 128
                 or regime.dtype != np.float32 or not np.isfinite(regime).all()
                 or np.any(regime[:, 7:9] != 0)):
             raise ValueError(f"Unexpected {name} observation bank.")
+    return observations
+
+
+def read_bank(path: Path, expected_sha256: str) -> tuple[np.ndarray, ...]:
+    observations = read_observations(path, expected_sha256, REGIMES)
     if not (np.all(observations[0][:, 6] > 0) and np.all(observations[1][:, 6:11] == 0)):
         raise ValueError("Expected forward walking and exact zero-command standing.")
+    return observations
+
+
+def read_transition_bank(path: Path, expected_sha256: str) -> tuple[np.ndarray, ...]:
+    observations = read_observations(path, expected_sha256, TRANSITION_REGIMES)
+    if not (np.all(observations[0][:, 6:11] == 0) and np.all(observations[1][:, 6] > 0)):
+        raise ValueError("Expected forward stopping and restarting observations.")
     return observations
 
 
@@ -90,7 +103,10 @@ def warm_start(algorithm: PPO, path: Path, expected_sha256: str) -> None:
 
 
 class WalkRetention:
-    def __init__(self, algorithm: PPO, bank: tuple[np.ndarray, ...]) -> None:
+    def __init__(self, algorithm: PPO, bank: tuple[np.ndarray, ...], regimes: tuple[str, ...] = REGIMES) -> None:
+        if len(bank) != len(regimes):
+            raise ValueError("Each retention bank must have a regime name.")
+        self.regimes = regimes
         actor = algorithm.actor
         layers = tuple(actor.mlp)
         if tuple(type(layer) for layer in layers) != (nn.Linear, nn.ELU) * 3 + (nn.Linear,):
@@ -139,18 +155,17 @@ class WalkRetention:
     def report(self) -> dict[str, float]:
         return self.checked_report(self.action_rms(self.parameters() - self.parent))
 
-    @staticmethod
-    def checked_report(rms: torch.Tensor) -> dict[str, float]:
+    def checked_report(self, rms: torch.Tensor) -> dict[str, float]:
         values = rms.tolist()
         if not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 for value in values):
             raise ValueError(f"Actor exceeded its action trust-region bound: {values}.")
-        return dict(zip(REGIMES, values, strict=True))
+        return dict(zip(self.regimes, values, strict=True))
 
 
 class PenultimateWalkRetention(WalkRetention):
     @torch.no_grad()
-    def __init__(self, algorithm: PPO, bank: tuple[np.ndarray, ...]) -> None:
-        super().__init__(algorithm, bank)
+    def __init__(self, algorithm: PPO, bank: tuple[np.ndarray, ...], regimes: tuple[str, ...] = REGIMES) -> None:
+        super().__init__(algorithm, bank, regimes)
         actor = algorithm.actor
         self.hidden = actor.mlp[4]
         if (self.hidden.in_features, self.hidden.out_features) != (256, 128) or self.hidden.bias is None:

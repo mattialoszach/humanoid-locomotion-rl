@@ -11,6 +11,26 @@ from experiments.g1_m6_axes import SWITCH_TICKS
 
 
 class ReverseBankTests(unittest.TestCase):
+    def test_braking_bank_excludes_previous_reverse_ticks(self) -> None:
+        script = Path(__file__).resolve().parents[1] / "experiments/g1_m6_reverse_bank.py"
+        with TemporaryDirectory() as fresh:
+            previous, braking = Path(fresh) / "previous.json", Path(fresh) / "braking.json"
+            check_output([executable, str(script), str(previous)])
+            check_output([executable, str(script), str(braking), "--braking"])
+            payload = braking.read_bytes()
+            old, current = json.loads(previous.read_bytes()), json.loads(payload)
+        self.assertEqual(sha256(payload).hexdigest(), "223dfa2a09630d7c06323fc32053960164f33438a660e25114719e6c02fd009e")
+        used = set(SWITCH_TICKS) | {case["switch_tick"] for case in (*old["development"], *old["holdout"])}
+        for name, per_cell in (("development", 1), ("holdout", 2)):
+            cells: Counter[tuple[int, int]] = Counter()
+            for case in current[name]:
+                tick, phase, band = case["switch_tick"], case["phase_bin"], case["speed_band"]
+                self.assertNotIn(tick, used)
+                self.assertEqual(tick % 30 // 10, phase)
+                cells[phase, band] += 1
+                used.add(tick)
+            self.assertEqual(cells, Counter({(phase, band): per_cell for phase in range(3) for band in range(3)}))
+
     def test_banks_are_immutable_disjoint_and_stratified(self) -> None:
         script = Path(__file__).resolve().parents[1] / "experiments/g1_m6_reverse_bank.py"
         with TemporaryDirectory() as fresh:

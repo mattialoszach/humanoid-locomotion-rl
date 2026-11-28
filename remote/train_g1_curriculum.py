@@ -213,7 +213,7 @@ def resolved_env_snapshot(env: ManagerBasedRlEnvCfg) -> dict:
 
 def register_resume_task(
     cfg: TrainConfig, retention_bank: tuple[Path, str] | None = None, retention_start: tuple[Path, str] | None = None,
-    *, penultimate: bool = False,
+    *, penultimate: bool = False, transition_bank: tuple[Path, str] | None = None,
 ) -> str:
     """Use the Unitree trainer with an adaptive-rate restore after checkpoint load."""
     from mjlab.tasks.registry import load_env_cfg, register_mjlab_task
@@ -221,11 +221,17 @@ def register_resume_task(
 
     observations = None
     bank_digest = None
+    if transition_bank is not None and (retention_bank is None or not penultimate):
+        raise ValueError("Transition retention extends the penultimate-layer walk/stand anchor.")
     if retention_bank is not None:
-        from g1_walk_retention import read_bank
+        from g1_walk_retention import REGIMES, TRANSITION_REGIMES, read_bank, read_transition_bank
 
         observations = read_bank(*retention_bank)
         bank_digest = retention_bank[1]
+        regimes = REGIMES
+        if transition_bank is not None:
+            observations += read_transition_bank(*transition_bank)
+            regimes += TRANSITION_REGIMES
 
     class ResumeRunner(VelocityOnPolicyRunner):
         def load(
@@ -249,7 +255,7 @@ def register_resume_task(
                 if retention_start is not None:
                     warm_start(self.alg, *retention_start)
                 retention = PenultimateWalkRetention if penultimate else WalkRetention
-                self.walk_retention = retention(self.alg, observations)
+                self.walk_retention = retention(self.alg, observations, regimes)
             return infos
 
         def save(self, path: str, infos: dict | None = None) -> None:
@@ -264,6 +270,8 @@ def register_resume_task(
                     "action_rms": self.walk_retention.report(),
                     "exposures": dict(zip(METRICS, command.exposure_totals.tolist(), strict=True)),
                 }}
+                if transition_bank is not None:
+                    infos["walk_retention"]["transition_sha256"] = transition_bank[1]
                 if arm_has_response:
                     infos["stop_response"] = command.response_report()
             super().save(path, infos)
