@@ -493,6 +493,10 @@ The [27-case holdout](../artifacts/g1-training/m6-stop-capacity-v1/validation.js
 
 To reproduce, use the [CPU recipe](#m6-wider-cpu-result) with a fresh `out`. Pass `--capacity` to the bank builder and scorer, and `--capacity --bank "$bank"` to the audit. Run both probes with `--cohort`. Fit `stop-cohort-control` and `stop-cohort-penultimate` with neither flag for each seed. The fitter's `--smoke` option verifies a single update on CPU before the full fits.
 
+### M6 reverse stop follow-up
+
+The [reverse CPU probe](commands.md#reverse-tracking-passes-settling-does-not) finds full tracking and no falls, but two late planar stops. The smallest next training test is to replace only the low-speed practice lanes of the matched cohort with phase-balanced reverse-to-zero transitions in the treatment; leave the other lanes, rewards, and actor contract unchanged. Start both short CPU arms from the exact forward-qualified checkpoint, not the old warm start. Freeze separate reverse development and holdout timings before training, track genuine incoming reverse motion and completed holds in all three phase bins, and check retention relative to the forward-qualified actor. Do not train on the native acceptance schedule or use Unitree actions. No reverse fit or GPU follow-up has run. A new save must pass all three frozen reverse trials and re-pass all frozen forward stops, restarts, standing, walking and pushes before replacing the forward baseline.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.
