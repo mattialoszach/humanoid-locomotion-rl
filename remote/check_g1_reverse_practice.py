@@ -20,16 +20,18 @@ BANK_SHA256 = "ced78b99dfb8188080c304a2b825f3849c394efc12b46ab573aa49385fc2b69b"
 REVERSE_BANK_SHA256 = "ae78e3fe2ea33af27fd6418845096d31caf6d4e716067662a7bbcd464c7c7181"
 BRAKING_BANK_SHA256 = "223dfa2a09630d7c06323fc32053960164f33438a660e25114719e6c02fd009e"
 DENSITY_BANK_SHA256 = "e8929a04ad3f5b25c6c65e8b4427e150408e34525d286bfb76dc9ab5cdb25bef"
+LOW_ENTRY_BANK_SHA256 = "612a461bdc2d74d99da16983b8d6e6e8e451485410e9357f8b22b0af55d1163b"
 DENSITY_TRANSITION_SHA256 = "fc5cfd7934f5fb552ebd08e2746e0d9e147d7184555a662cc256f2627bf02a21"
 SEEDS = (42, 43)
 ARMS = ("control", "reverse")
 BRAKING_ARMS = ("control", "braking")
 DENSITY_ARMS = ("density-control", "dense")
+LOW_ENTRY_ARMS = ("dense", "low-entry")
 
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("arm", choices=tuple(dict.fromkeys((*ARMS, *BRAKING_ARMS, *DENSITY_ARMS))))
+    parser.add_argument("arm", choices=tuple(dict.fromkeys((*ARMS, *BRAKING_ARMS, *DENSITY_ARMS, *LOW_ENTRY_ARMS))))
     parser.add_argument("parent", type=Path)
     parser.add_argument("bank", type=Path)
     parser.add_argument("output", type=Path)
@@ -37,14 +39,17 @@ def main() -> None:
     parser.add_argument("--transition-bank", nargs=2, metavar=("PATH", "SHA256"))
     parser.add_argument("--seed", type=int, choices=SEEDS, required=True)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--low-entry", action="store_true")
     args = parser.parse_args()
-    density_pair = args.arm in DENSITY_ARMS
+    density_pair = args.arm in DENSITY_ARMS or args.low_entry
     transition_pair = args.transition_bank is not None
-    if args.arm not in (BRAKING_ARMS + DENSITY_ARMS if transition_pair else ARMS):
+    allowed = (LOW_ENTRY_ARMS if args.low_entry else BRAKING_ARMS + DENSITY_ARMS) if transition_pair else ARMS
+    if args.arm not in allowed or (args.low_entry and not transition_pair):
         parser.error("Braking and density arms require a transition bank; reverse does not use one.")
     if density_pair and args.transition_bank[1] != DENSITY_TRANSITION_SHA256:
         raise ValueError("The density pair must retain the prior forward-transition bank.")
-    bank_digest = DENSITY_BANK_SHA256 if density_pair else BRAKING_BANK_SHA256 if transition_pair else REVERSE_BANK_SHA256
+    bank_digest = (LOW_ENTRY_BANK_SHA256 if args.low_entry else DENSITY_BANK_SHA256 if density_pair
+                   else BRAKING_BANK_SHA256 if transition_pair else REVERSE_BANK_SHA256)
     if sha256(args.reverse_bank.read_bytes()).hexdigest() != bank_digest:
         raise ValueError("Freeze and verify the reverse evaluation bank before fitting.")
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -56,7 +61,10 @@ def main() -> None:
     from mjlab.managers import RewardTermCfg
     from scripts.train import TrainConfig, run_train
 
-    from g1_reverse_practice import BRAKING_COST, BRAKING_WEIGHT, DENSE_LANES, ReversePracticeCfg, reverse_braking_cost
+    from g1_reverse_practice import (
+        BRAKING_COST, BRAKING_WEIGHT, DENSE_LANES, LOW_ENTRY_SPEED_MPS, ReversePracticeCfg, reverse_braking_cost,
+    )
+    from g1_stop_exposure import MIN_FORWARD_SPEED_MPS
     from g1_walk_retention import OUTPUT_PARAMETERS, PENULTIMATE_PARAMETERS
 
     if torch.cuda.is_available():
@@ -66,8 +74,11 @@ def main() -> None:
     cfg = TrainConfig.from_task(TASK)
     configure(cfg, "stop-cohort-control", f"cpu-practice-{args.arm}")
     direction = -1 if transition_pair or args.arm == "reverse" else 1
-    extra_lanes = DENSE_LANES if args.arm == "dense" else 0
-    cfg.env.commands["twist"] = ReversePracticeCfg.from_cohort(cfg.env.commands["twist"], direction, extra_lanes=extra_lanes)
+    extra_lanes = DENSE_LANES if args.arm in LOW_ENTRY_ARMS else 0
+    speed_floor = LOW_ENTRY_SPEED_MPS if args.arm == "low-entry" else MIN_FORWARD_SPEED_MPS
+    cfg.env.commands["twist"] = ReversePracticeCfg.from_cohort(
+        cfg.env.commands["twist"], direction, extra_lanes=extra_lanes, speed_floor_mps=speed_floor,
+    )
     if args.arm == "braking" or density_pair:
         if BRAKING_COST in cfg.env.rewards or not cfg.env.scale_rewards_by_dt:
             raise ValueError("Unexpected reverse cost or timestep scaling.")

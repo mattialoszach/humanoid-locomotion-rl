@@ -16,7 +16,10 @@ BRAKING_PROTOCOL = "m6-reverse-braking-v1"
 BRAKING_SEED = 629431
 DENSITY_PROTOCOL = "m6-reverse-density-v1"
 DENSITY_SEED = 632331
-SEEDS = {PROTOCOL: SEED, BRAKING_PROTOCOL: BRAKING_SEED, DENSITY_PROTOCOL: DENSITY_SEED}
+LOW_ENTRY_PROTOCOL = "m6-reverse-low-entry-v1"
+LOW_ENTRY_SEED = 632337
+SEEDS = {PROTOCOL: SEED, BRAKING_PROTOCOL: BRAKING_SEED, DENSITY_PROTOCOL: DENSITY_SEED,
+         LOW_ENTRY_PROTOCOL: LOW_ENTRY_SEED}
 SPEED_BANDS = ((0.21, 0.245), (0.245, 0.275), (0.275, 0.32))
 
 
@@ -45,7 +48,7 @@ def schedule(protocol: str = PROTOCOL) -> ReverseBank:
     rng = np.random.default_rng(seed)
     development: list[Case] = []
     holdout: list[Case] = []
-    window = range(500, 580) if protocol == DENSITY_PROTOCOL else range(505, 571)
+    window = range(500, 580) if protocol in (DENSITY_PROTOCOL, LOW_ENTRY_PROTOCOL) else range(505, 571)
     for phase in range(3):
         pool = [tick for tick in window if tick not in used and (tick % 30) // 10 == phase]
         ticks = rng.choice(pool, size=9, replace=False).reshape(3, 3)
@@ -62,6 +65,7 @@ def main() -> None:
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--braking", action="store_const", dest="protocol", const=BRAKING_PROTOCOL)
     variant.add_argument("--density", action="store_const", dest="protocol", const=DENSITY_PROTOCOL)
+    variant.add_argument("--low-entry", action="store_const", dest="protocol", const=LOW_ENTRY_PROTOCOL)
     parser.set_defaults(protocol=PROTOCOL)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)

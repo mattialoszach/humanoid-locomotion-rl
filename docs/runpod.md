@@ -587,6 +587,16 @@ uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_scor
   "$out" "$out/scores" --parent-onnx "$parent_onnx"
 ```
 
+### M6 low-entry reverse braking on CPU
+
+**Hypothesis:** keep the dense schedule and cost, but extend training-only braking eligibility to genuine reverse handoffs with signed incoming speed in `[0.05, 0.15)` m/s. The [handoff diagnostic](commands.md#reverse-handoff-diagnosis) motivated that interval. Both arms use the dense 45 reverse worlds, same 36 updates, four retention banks and original forward parent. Reuse the archived dense runs as controls after checking the exact paired runtime YAMLs. The sole runtime treatment field is `practice_speed_floor_mps`; reset, command and observation timing, and native thresholds stay fixed.
+
+Use seed `632337` for the [frozen off-grid bank](../artifacts/g1-training/m6-reverse-low-entry-v1/reverse-bank.json) (SHA-256 `612a461bdc2d74d99da16983b8d6e6e8e451485410e9357f8b22b0af55d1163b`). The [audit](../artifacts/g1-training/m6-reverse-low-entry-v1/training-audit.json), SHA-256 `b77fdeab38d800cb5c7a4d17df37cc61a96e72a868e6efd81df1ca6999b3cb8d`, verifies 40 exports and counts newly eligible starts of `[4, 6, 6]` and `[6, 5, 5]` by phase on seeds 42 and 43. Both CPU fits took under 2m40s. The [training smoke](../artifacts/g1-training/m6-reverse-low-entry-v1/smoke-low-entry.log) also passed before fitting.
+
+**Decision:** no repeatable holdout gain or frozen reverse improvement. The [decision report](../artifacts/g1-training/m6-reverse-low-entry-v1/scores/decision.json) (SHA-256 `6ce4c4b724c7174b0e162d300c32785989d9a1e9fff0b4a29ebb75129b8c499b`) has no qualifying export. [Checkpoint parity](../artifacts/g1-training/m6-reverse-low-entry-v1/action-parity.json) on eight selected and final exports stayed within `1.79e-6` across 236 observations per export. No GPU job was run. See the [native scores](commands.md#a-lower-braking-cutoff-is-not-enough).
+
+To reproduce, use the [dense reverse CPU recipe](#m6-denser-reverse-practice-on-cpu) and a fresh output directory. Use `--low-entry` instead of `--density` for the bank builder and audit. Use `dense` and `low-entry` as the two arms, passing `--low-entry` to the fitter for both. Use the same transition bank checksum and scorer. The archived `dense-seed42` and `dense-seed43` outputs can substitute for fresh control fits.
+
 ## Artifacts and observability
 
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.

@@ -11,7 +11,7 @@ from onnxruntime import InferenceSession
 from g1_m6_axes import TRIAL_SECONDS, AxisCase, AxisRun, measure, suite
 from g1_m6_restart import SCHEDULE as RESTART_SCHEDULE, measure as measure_restart, report as restart_report
 from g1_m6_retention import SHIFTED_SCHEDULE, reference_scores, score
-from g1_m6_reverse_bank import BRAKING_PROTOCOL, DENSITY_PROTOCOL, PROTOCOL, schedule
+from g1_m6_reverse_bank import BRAKING_PROTOCOL, DENSITY_PROTOCOL, LOW_ENTRY_PROTOCOL, PROTOCOL, schedule
 from g1_m6_score_stop_response import write_json
 from g1_m6_zero_twist import guard
 from humanoid_learning.native_policy import DEFAULT_BUNDLE, NativePolicyRun
@@ -112,7 +112,7 @@ def main() -> None:
     audit = json.loads((args.root / "training-audit.json").read_bytes())
     protocol = audit["protocol"]
     arms = {PROTOCOL: ("control", "reverse"), BRAKING_PROTOCOL: ("control", "braking"),
-            DENSITY_PROTOCOL: ("density-control", "dense")}
+            DENSITY_PROTOCOL: ("density-control", "dense"), LOW_ENTRY_PROTOCOL: ("dense", "low-entry")}
     if (protocol not in arms or bank != schedule(protocol)
             or audit["reverse_bank_sha256"] != sha256(bank_bytes).hexdigest()
             or set(audit["runs"]) != {f"{arm}-seed{seed}" for arm in arms[protocol] for seed in (42, 43)}):

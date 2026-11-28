@@ -309,6 +309,20 @@ Neither swap alone improved the parent in aggregate. On the unchanged parent, fo
 
 Run `uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_reverse_crossover.py BANK OUTPUT --actor parent ONNX SHA256 --actor scaled ONNX SHA256`. Use the bank and input hashes in the report and the [scale probe](runpod.md#m6-targeted-reverse-braking-on-cpu).
 
+### A lower braking cutoff is not enough
+
+The [low-entry CPU pair](runpod.md#m6-low-entry-reverse-braking-on-cpu) applied the same cost to genuine approaches down to 0.05 m/s. It reached 16 newly eligible stops in each seed, with all phases represented. None of the 40 exports improved on 1/3 frozen reverse stops or qualified. The development-selected treatment moved the holdout by +1 pass on seed 42 and −1 on seed 43 against its matched control, while both regressed forward stops.
+
+| Development selection | Frozen reverse | Reverse development | Fresh reverse holdout | Forward stops | Forward restarts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Forward parent | 1/3 | 4/9 | 6/18 | 18/18 | 18/18 |
+| Dense control 42 `model_6308` | 1/3 | 4/9 | 7/18 | 17/18 | 18/18 |
+| Low entry 42 `model_6308` | 1/3 | 4/9 | 8/18 | 16/18 | 16/18 |
+| Dense control 43 `model_6308` | 0/3 | 5/9 | 6/18 | 17/18 | 18/18 |
+| Low entry 43 `model_6304` | 1/3 | 4/9 | 5/18 | 15/18 | 18/18 |
+
+The [16 s seed-42 replay](../artifacts/g1-training/m6-reverse-low-entry-v1/matched-seed42-reverse-10.60.mp4) ([provenance](../artifacts/g1-training/m6-reverse-low-entry-v1/matched-seed42-reverse-10.60.json)) compares selected and final saves, the parent and Unitree on the matched −0.25 m/s handoff at 10.60 s. Keep the forward parent; tagging slower transitions alone does not show that PPO learns an effective stop in those states.
+
 ### Plan for the remaining M6 commands
 
 1. **Fix reverse settling.** Keep the forward-qualified actor as the parent. Require 3/3 reverse stops and all earlier forward, standing and push gates in the same export. Only then score lateral and turning one axis at a time with the isolated-axis protocol.
