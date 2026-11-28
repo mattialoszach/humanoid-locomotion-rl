@@ -1,6 +1,6 @@
 # Teaching a Unitree G1 to walk
 
-I wanted to see if I could get a simulated G1 to do more than walk in a straight line. The tricky part turned out to be getting it to stop, stand still, and start again without giving up the gait it had already learned. The final version uses one policy for all 29 joints. I trained the walking policy on a RunPod GPU and ran the final tests on my Mac's CPU.
+I wanted to see if I could get a simulated G1 to do more than walk in a straight line. The tricky part turned out to be getting it to stop, stand still, and start again without giving up the gait it had already learned. The final version uses one policy for all 29 joints. I trained the walking policy on a RTX PRO 4500 Blackwell, and ran the final tests on my Mac's CPU.
 
 [Download the final policy on Hugging Face](https://huggingface.co/0xMattia/g1-flat-locomotion) · [Run it locally](#try-it-on-your-cpu) · [See the evaluation results](#how-it-did)
 
@@ -32,13 +32,13 @@ The policy takes a 98-value observation and produces 29 actions that are scaled 
 
 The final checkpoint passed **100/100 held-out nominal episodes**: 20 each for standing, forward, reverse, lateral and turning. In separate tests it stood for 60 seconds, recovered from 40/40 standing pushes across two heading sets, and passed 18/18 forward stops, 18/18 restarts, 3/3 reverse stops, 6/6 lateral stops and 6/6 turns.
 
-It didn't handle every change to the simulator. In an [800-trial stress sweep](docs/robustness.md#results), reverse and sideways stops were less reliable when I changed mass, actuator gains or sensor calibration. All results are for flat-ground simulation. There was no rough-terrain or hardware testing.
+It didn't handle every change to the simulator. In an [800-trial stress sweep](docs/robustness.md#results), reverse and sideways stops were less reliable when I changed mass, actuator gains or sensor calibration. All results are for flat-ground simulation.
 
 [Scoring protocol and results](docs/commands.md#unified-policy-passes-the-frozen-m6-gate) · [Accepted checkpoint and hashes](experiments/g1_m6_acceptance.json)
 
 ## Try it on your CPU
 
-Install [uv](https://docs.astral.sh/uv/), then follow the [playback setup](docs/local-inference.md#prepare-the-bundle) to download and verify the Hugging Face archive. It contains the exact scene needed by the policy. You don't need a GPU, a RunPod account or the training stack.
+Install [uv](https://docs.astral.sh/uv/), then follow the [playback setup](docs/local-inference.md#prepare-the-bundle) to download and verify the Hugging Face archive. It contains the exact scene needed by the policy.
 
 On macOS, the [keyboard demo](docs/local-inference.md#run-the-demo) uses `mjpython`. Press **Space** to start, use the arrow keys to move, and press **Enter** to stand. There's also a headless mode for scripted commands, telemetry and recording.
 
