@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from torch import Tensor
 
 PROBE_WORLDS = 16
+COHORT_PROBE_WORLDS = 54
 PROBE_TICKS = 900
 
 
@@ -27,7 +28,8 @@ def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, st
     from mjlab.envs import ManagerBasedRlEnv
     from rsl_rl.models import MLPModel
 
-    from g1_stop_response import COST_NAME, StopResponseCommand
+    from g1_stop_cohort import COHORT_PROTOCOL, StopCohortCommand
+    from g1_stop_response import COST_NAME, PHASE_TICKS, StopResponseCommand
     from g1_walk_retention import warm_start
 
     cfg.env.scene.num_envs = worlds
@@ -65,6 +67,7 @@ def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, st
 
             obs, _ = env.reset(seed=seed)
             first_samples = nonzero = checked_moving = checked_stand = cleared_resamples = 0
+            cohort_switches = 0
             max_rate_error = 0.0
             reward_rate_speed = torch.empty(env.num_envs)
             metrics_compute = env.metrics_manager.compute
@@ -79,6 +82,9 @@ def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, st
                 prior_counter = term.command_counter.clone()
                 before_forward = term.command[:, 0].clone()
                 previous_age = env.common_step_counter - term.switch_step
+                if isinstance(term, StopCohortCommand):
+                    prior_walking = term.walking.clone()
+                    prior_target = term.target_tick.clone()
                 action = model(obs)
                 obs, rewards, terminated, timeout, _ = env.step(action)
                 uninterrupted = ~(terminated | timeout)
@@ -92,6 +98,17 @@ def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, st
                 if not torch.isfinite(rewards).all() or not torch.isfinite(obs["actor"]).all():
                     raise ValueError("Nonfinite stop-response probe output.")
                 switched = (term.cell >= 0) & (term.switch_step == env.common_step_counter)
+                if isinstance(term, StopCohortCommand):
+                    attempts = term.cohort & prior_walking & uninterrupted & (term.command_counter == prior_counter + 1)
+                    observed_phase = env.episode_length_buf % PHASE_TICKS
+                    if (observed_phase[attempts] != prior_target[attempts]).any() or obs["actor"][attempts, 6:11].any():
+                        raise ValueError("A scheduled stop missed its target clock tick or did not command zero.")
+                    if ((term.time_left[attempts] < 4.25) | (term.time_left[attempts] > 5.25)).any():
+                        raise ValueError("A scheduled stop assigned the wrong hold duration.")
+                    enrolled = switched & term.cohort
+                    if (enrolled & ~attempts).any() or (term.cell[enrolled] != term.cohort_cell[enrolled]).any():
+                        raise ValueError("A scheduled stop was counted in the wrong speed/phase cell.")
+                    cohort_switches += int(attempts.sum())
                 if switched.any():
                     if rate()[switched].any() or obs["actor"][switched, 6:11].any():
                         raise ValueError("The handoff tick gets zero command and masked phase only after old rewards.")
@@ -115,11 +132,19 @@ def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, st
             env.reset(env_ids=active_ids)
             if (term.cell[active_ids] >= 0).any():
                 raise ValueError("Explicit partial reset retained stop state.")
+            cohort = {}
+            if isinstance(term, StopCohortCommand):
+                coverage = term.response_report()
+                if (not all(count > 0 for count in coverage["cohort_attempts"])
+                        or sum(coverage["cohort_attempts"]) != cohort_switches
+                        or not term.walking[active_ids[term.cohort[active_ids]]].all()):
+                    raise ValueError("The live probe missed scheduled phases or failed to restart a reset lane.")
+                cohort = {"cohort_protocol": COHORT_PROTOCOL, "checked_cohort_switches": cohort_switches}
             return {"first_post_stop_samples": first_samples, "penalized_ticks": nonzero,
                     "moving_zero_penalty_ticks": checked_moving, "steady_zero_penalty_ticks": checked_stand,
                     "cleared_resamples": cleared_resamples, "cleared_explicit_resets": len(active_ids),
                     "perturbed_stand_speed_mps": push_probe_speed, "max_penalty_rate_error": max_rate_error,
-                    "stop_response": term.response_report()}
+                    "stop_response": term.response_report(), **cohort}
     finally:
         env.close()
 
@@ -130,7 +155,9 @@ def main() -> None:
     parser.add_argument("warm", type=Path)
     parser.add_argument("warm_sha256")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--wide", action="store_true")
+    protocol = parser.add_mutually_exclusive_group()
+    protocol.add_argument("--wide", action="store_true")
+    protocol.add_argument("--cohort", action="store_true")
     parser.add_argument("--seed", type=int, choices=(42, 43), default=SEED)
     args = parser.parse_args()
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -145,9 +172,9 @@ def main() -> None:
         raise RuntimeError("Stop response preflight requires CPU.")
     torch.set_num_threads(1)
     cfg = TrainConfig.from_task(TASK)
-    configure(cfg, "stop-response-penalty", "m6-stop-response-probe")
+    configure(cfg, "stop-cohort-penalty" if args.cohort else "stop-response-penalty", "m6-stop-response-probe")
     parent = load_parent_state(args.parent, STOP_PARENT)
-    worlds = WIDE_RESPONSE_WORLDS if args.wide else PROBE_WORLDS
+    worlds = COHORT_PROBE_WORLDS if args.cohort else WIDE_RESPONSE_WORLDS if args.wide else PROBE_WORLDS
     results = probe(cfg, parent["actor_state_dict"], (args.warm, args.warm_sha256), worlds, args.seed)
     report = {"device": "cpu", "worlds": worlds, "ticks": PROBE_TICKS, "seed": args.seed,
               "parent_sha256": STOP_PARENT.sha256, "warm_sha256": args.warm_sha256,

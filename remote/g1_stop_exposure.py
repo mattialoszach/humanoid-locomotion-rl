@@ -39,8 +39,12 @@ class StopExposureCommand(UniformVelocityCommand):
         if self.promotion_probability:
             draw = torch.rand(standing.shape, device=self.device, generator=self.stop_rng)
             standing |= eligible & (draw < self.promotion_probability)
-            self.is_standing_env[env_ids] = standing
+        standing = self._training_sample(env_ids, at_reset, standing)
+        self.is_standing_env[env_ids] = standing
         self._record_resample(env_ids, previous_forward, eligible, eligible & standing, at_reset & standing)
+
+    def _training_sample(self, env_ids: torch.Tensor, at_reset: torch.Tensor, standing: torch.Tensor) -> torch.Tensor:
+        return standing
 
     def _record_resample(
         self, env_ids: torch.Tensor, previous_forward: torch.Tensor, eligible: torch.Tensor,

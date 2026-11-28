@@ -6,7 +6,8 @@ from shutil import copyfile
 import os
 
 from train_g1_curriculum import (
-    RETAINED_ARMS, RETAINED_PILOT_SAVE_INTERVAL, SEED, STOP_PARENT, STOP_RESPONSE_ARMS, TASK,
+    RETAINED_ARMS, RETAINED_PILOT_SAVE_INTERVAL, SEED, STOP_COHORT_ARMS, STOP_PARENT, STOP_RESPONSE_ARMS,
+    STOP_TELEMETRY_ARMS, TASK,
     configure, load_parent_state, register_resume_task, require_unitree_checkout,
 )
 
@@ -14,6 +15,7 @@ CPU_WORLDS = 8
 CPU_UPDATES = 36
 RESPONSE_WORLDS = 32
 WIDE_RESPONSE_WORLDS = 192
+COHORT_WORLDS = 90
 
 
 def main() -> None:
@@ -28,11 +30,11 @@ def main() -> None:
     parser.add_argument("--smoke", action="store_true", help="Run one CPU update in the stop-response arms.")
     parser.add_argument("--wide", action="store_true", help="Use 192 worlds for stop-response coverage.")
     args = parser.parse_args()
-    response = args.arm in STOP_RESPONSE_ARMS
+    response = args.arm in STOP_TELEMETRY_ARMS
     if response and (args.seed not in (42, 43) or not args.warm_start):
         parser.error("stop response requires seed 42 or 43 and the warm start")
-    if ((args.smoke or args.wide) and not response) or (args.smoke and args.wide):
-        parser.error("--smoke and --wide are exclusive stop-response options")
+    if (args.smoke and not response) or (args.wide and (args.smoke or args.arm not in STOP_RESPONSE_ARMS)):
+        parser.error("--wide is for full stop-response fits; --smoke requires a stop telemetry arm")
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     require_unitree_checkout()
 
@@ -48,8 +50,8 @@ def main() -> None:
     cfg = TrainConfig.from_task(TASK)
     configure(cfg, args.arm, f"cpu-retention-{args.arm}")
     cfg.agent.seed = cfg.env.seed = args.seed
-    cfg.env.scene.num_envs = (1 if args.smoke else WIDE_RESPONSE_WORLDS if args.wide
-                              else RESPONSE_WORLDS if response else CPU_WORLDS)
+    cfg.env.scene.num_envs = (1 if args.smoke else COHORT_WORLDS if args.arm in STOP_COHORT_ARMS
+                              else WIDE_RESPONSE_WORLDS if args.wide else RESPONSE_WORLDS if response else CPU_WORLDS)
     cfg.agent.max_iterations = 1 if args.smoke else CPU_UPDATES
     cfg.agent.save_interval = RETAINED_PILOT_SAVE_INTERVAL if response else 8
     parent_dir = args.output / STOP_PARENT.run

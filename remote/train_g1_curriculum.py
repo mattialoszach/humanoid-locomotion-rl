@@ -24,13 +24,15 @@ if TYPE_CHECKING:
 Arm = Literal[
     "control", "delayed", "delayed-extension", "forward-focus", "forward-resume", "standing-control", "standing-exposure",
     "fast-forward-control", "fast-forward-tracking", "stop-control", "stop-settling", "exposure-control", "exposure-stops",
-    "stop-response-control", "stop-response-penalty",
+    "stop-response-control", "stop-response-penalty", "stop-cohort-control", "stop-cohort-penalty",
 ]
 STANDING_ARMS = ("standing-control", "standing-exposure")
 FAST_FORWARD_ARMS = ("fast-forward-control", "fast-forward-tracking")
 STOP_EXPOSURE_ARMS = ("exposure-control", "exposure-stops")
 STOP_RESPONSE_ARMS = ("stop-response-control", "stop-response-penalty")
-RETAINED_ARMS = (*STOP_EXPOSURE_ARMS, *STOP_RESPONSE_ARMS)
+STOP_COHORT_ARMS = ("stop-cohort-control", "stop-cohort-penalty")
+STOP_TELEMETRY_ARMS = (*STOP_RESPONSE_ARMS, *STOP_COHORT_ARMS)
+RETAINED_ARMS = (*STOP_EXPOSURE_ARMS, *STOP_TELEMETRY_ARMS)
 STOP_ARMS = ("stop-control", "stop-settling", *RETAINED_ARMS)
 SHORT_PILOT_ARMS = (*FAST_FORWARD_ARMS, *STOP_ARMS)
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
@@ -153,14 +155,19 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
             probability = MOVING_STOP_PROBABILITY if arm == "exposure-stops" else BASE_STOP_PROBABILITY
             cfg.env.commands["twist"] = StopExposureCommandCfg.from_uniform(twist, probability)
-        if arm in STOP_RESPONSE_ARMS:
+        if arm in STOP_TELEMETRY_ARMS:
             from mjlab.managers import RewardTermCfg
 
             from g1_stop_exposure import BASE_STOP_PROBABILITY
             from g1_stop_response import COST_NAME, COST_WEIGHT, StopResponseCommandCfg, stop_planar_margin
 
-            cfg.env.commands["twist"] = StopResponseCommandCfg.from_uniform(twist, BASE_STOP_PROBABILITY)
-            if arm == "stop-response-penalty":
+            if arm in STOP_COHORT_ARMS:
+                from g1_stop_cohort import StopCohortCommandCfg
+
+                cfg.env.commands["twist"] = StopCohortCommandCfg.from_uniform(twist, BASE_STOP_PROBABILITY)
+            else:
+                cfg.env.commands["twist"] = StopResponseCommandCfg.from_uniform(twist, BASE_STOP_PROBABILITY)
+            if arm in ("stop-response-penalty", "stop-cohort-penalty"):
                 if COST_NAME in cfg.env.rewards or not cfg.env.scale_rewards_by_dt:
                     raise ValueError("Unexpected stop-margin term or reward scale.")
                 cfg.env.rewards[COST_NAME] = RewardTermCfg(
@@ -307,7 +314,7 @@ def main() -> None:
         parser.error("run name must contain only letters, digits, underscores or hyphens")
     if args.retention_bank and args.arm not in RETAINED_ARMS:
         parser.error("walking retention is limited to the paired stop experiments")
-    if args.arm in STOP_RESPONSE_ARMS and not (args.retention_bank and args.retention_start):
+    if args.arm in STOP_TELEMETRY_ARMS and not (args.retention_bank and args.retention_start):
         parser.error("stop response requires both walking retention and a warm start")
     if args.retention_start and not args.retention_bank:
         parser.error("a retention warm start requires the M5 observation bank")
