@@ -11,7 +11,7 @@ from onnxruntime import InferenceSession
 from g1_m6_axes import TRIAL_SECONDS, AxisCase, AxisRun, measure, suite
 from g1_m6_restart import SCHEDULE as RESTART_SCHEDULE, measure as measure_restart, report as restart_report
 from g1_m6_retention import SHIFTED_SCHEDULE, reference_scores, score
-from g1_m6_reverse_bank import BRAKING_PROTOCOL, PROTOCOL, schedule
+from g1_m6_reverse_bank import BRAKING_PROTOCOL, DENSITY_PROTOCOL, PROTOCOL, schedule
 from g1_m6_score_stop_response import write_json
 from g1_m6_zero_twist import guard
 from humanoid_learning.native_policy import DEFAULT_BUNDLE, NativePolicyRun
@@ -111,10 +111,11 @@ def main() -> None:
     bank = json.loads(bank_bytes)
     audit = json.loads((args.root / "training-audit.json").read_bytes())
     protocol = audit["protocol"]
-    arms = ("control", "braking" if protocol == BRAKING_PROTOCOL else "reverse")
-    if (protocol not in (PROTOCOL, BRAKING_PROTOCOL) or bank != schedule(protocol)
+    arms = {PROTOCOL: ("control", "reverse"), BRAKING_PROTOCOL: ("control", "braking"),
+            DENSITY_PROTOCOL: ("density-control", "dense")}
+    if (protocol not in arms or bank != schedule(protocol)
             or audit["reverse_bank_sha256"] != sha256(bank_bytes).hexdigest()
-            or set(audit["runs"]) != {f"{arm}-seed{seed}" for arm in arms for seed in (42, 43)}):
+            or set(audit["runs"]) != {f"{arm}-seed{seed}" for arm in arms[protocol] for seed in (42, 43)}):
         raise ValueError("Unexpected frozen reverse bank or audit.")
     development, holdout = to_cases(bank["development"]), to_cases(bank["holdout"])
     official = load_official_actor(DEFAULT_POLICY)

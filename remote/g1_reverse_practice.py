@@ -1,4 +1,4 @@
-"""Change only the direction of the low-speed scheduled stop lanes."""
+"""Schedule and measure low-speed walking-to-zero practice on CPU or Linux."""
 
 from __future__ import annotations
 
@@ -17,12 +17,19 @@ if TYPE_CHECKING:
 PRACTICE_COUNTS = ("practice_starts", "practice_completed_2s", "practice_completed_4s", "practice_late_planar_ticks")
 BRAKING_COST = "reverse_braking"
 BRAKING_WEIGHT = -2.0
+DENSE_LANES = 30
 
 
 class ReversePracticeCommand(StopCohortCommand):
     def __init__(self, cfg: ReversePracticeCfg, env: ManagerBasedRlEnv) -> None:
         super().__init__(cfg, env)
         self.direction = cfg.practice_direction
+        if cfg.extra_practice_lanes:
+            spare = (~self.cohort).nonzero().flatten()[:cfg.extra_practice_lanes]
+            if len(spare) != cfg.extra_practice_lanes:
+                raise ValueError("Not enough unscheduled worlds for the extra reverse lanes.")
+            self.cohort[spare] = True
+            self.cohort_cell[spare] = torch.arange(len(spare), device=self.device) % PHASE_BINS
         self.practice = self.cohort & (self.cohort_cell < PHASE_BINS)
         self.practice_switch = torch.full_like(self.switch_step, -1)
         self.practice_phase = torch.zeros_like(self.switch_step)
@@ -64,17 +71,23 @@ class ReversePracticeCommand(StopCohortCommand):
 @dataclass(kw_only=True)
 class ReversePracticeCfg(StopCohortCommandCfg):
     practice_direction: Literal[-1, 1]
+    extra_practice_lanes: int = 0
 
     def __post_init__(self) -> None:
         super().__post_init__()
         if self.practice_direction not in (-1, 1):
             raise ValueError("Practice direction must be +1 for the control or -1 for reverse.")
+        if self.extra_practice_lanes not in (0, DENSE_LANES) or (self.extra_practice_lanes and self.practice_direction != -1):
+            raise ValueError("Only the balanced reverse schedule supports extra practice lanes.")
 
     @classmethod
-    def from_cohort(cls, source: StopCohortCommandCfg, direction: Literal[-1, 1]) -> ReversePracticeCfg:
+    def from_cohort(
+        cls, source: StopCohortCommandCfg, direction: Literal[-1, 1], *, extra_lanes: int = 0,
+    ) -> ReversePracticeCfg:
         if type(source) is not StopCohortCommandCfg:
             raise ValueError("Expected the existing phase-grid cohort configuration.")
-        return cls(**{field.name: getattr(source, field.name) for field in fields(source)}, practice_direction=direction)
+        return cls(**{field.name: getattr(source, field.name) for field in fields(source)},
+                   practice_direction=direction, extra_practice_lanes=extra_lanes)
 
     def build(self, env: ManagerBasedRlEnv) -> ReversePracticeCommand:
         return ReversePracticeCommand(self, env)

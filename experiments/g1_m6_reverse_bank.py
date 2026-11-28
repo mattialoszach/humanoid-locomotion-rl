@@ -14,6 +14,9 @@ PROTOCOL = "m6-reverse-practice-v1"
 SEED = 628830
 BRAKING_PROTOCOL = "m6-reverse-braking-v1"
 BRAKING_SEED = 629431
+DENSITY_PROTOCOL = "m6-reverse-density-v1"
+DENSITY_SEED = 632331
+SEEDS = {PROTOCOL: SEED, BRAKING_PROTOCOL: BRAKING_SEED, DENSITY_PROTOCOL: DENSITY_SEED}
 SPEED_BANDS = ((0.21, 0.245), (0.245, 0.275), (0.275, 0.32))
 
 
@@ -32,9 +35,9 @@ class ReverseBank(TypedDict):
 
 
 def schedule(protocol: str = PROTOCOL) -> ReverseBank:
-    if protocol not in (PROTOCOL, BRAKING_PROTOCOL):
+    if protocol not in SEEDS:
         raise ValueError("Unrecognized reverse bank protocol.")
-    seed = SEED if protocol == PROTOCOL else BRAKING_SEED
+    seed = SEEDS[protocol]
     used = set(SWITCH_TICKS)
     if protocol == BRAKING_PROTOCOL:
         previous = schedule()
@@ -42,8 +45,9 @@ def schedule(protocol: str = PROTOCOL) -> ReverseBank:
     rng = np.random.default_rng(seed)
     development: list[Case] = []
     holdout: list[Case] = []
+    window = range(500, 580) if protocol == DENSITY_PROTOCOL else range(505, 571)
     for phase in range(3):
-        pool = [tick for tick in range(505, 571) if tick not in used and (tick % 30) // 10 == phase]
+        pool = [tick for tick in window if tick not in used and (tick % 30) // 10 == phase]
         ticks = rng.choice(pool, size=9, replace=False).reshape(3, 3)
         for band, (lower, upper) in enumerate(SPEED_BANDS):
             for index, (speed, tick) in enumerate(zip(rng.uniform(lower, upper, 3), ticks[band], strict=True)):
@@ -55,10 +59,13 @@ def schedule(protocol: str = PROTOCOL) -> ReverseBank:
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--braking", action="store_true")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--braking", action="store_const", dest="protocol", const=BRAKING_PROTOCOL)
+    variant.add_argument("--density", action="store_const", dest="protocol", const=DENSITY_PROTOCOL)
+    parser.set_defaults(protocol=PROTOCOL)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    payload = (json.dumps(schedule(BRAKING_PROTOCOL if args.braking else PROTOCOL), indent=2, allow_nan=False) + "\n").encode()
+    payload = (json.dumps(schedule(args.protocol), indent=2, allow_nan=False) + "\n").encode()
     with args.output.open("xb") as stream:
         stream.write(payload)
     print(f"Frozen reverse bank SHA-256: {sha256(payload).hexdigest()}")

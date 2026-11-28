@@ -280,6 +280,20 @@ The [10.60 s switch clip](../artifacts/g1-training/m6-reverse-braking-v1/matched
 
 In a separate 20-export [scale diagnostic](runpod.md#m6-targeted-reverse-braking-on-cpu), the best seed-42 result settled sooner at the 10.80 s switch (1.44 s versus 2.70 s for the parent) but missed the 10.60 s and 11.00 s switches and regressed forward behavior. Extra update size did not produce a qualifying actor. Lateral, turning and the 100-case bank remain unscored for candidates.
 
+### Denser practice does not clear reverse
+
+The [matched CPU experiment](runpod.md#m6-denser-reverse-practice-on-cpu) increased completed four-second reverse holds in every phase on both seeds. None of the 40 exports beat the parent's 1/3 frozen reverse score. The fastest dense saves still needed 3.28 s at the 10.60 s switch and 2.68 s at the 10.80 s switch, both over the unchanged 2 s deadline. The development-selected dense saves gained one holdout pass on seed 42 and lost two on seed 43 against their controls; both scored below the parent on holdout and regressed on shifted forward stops.
+
+| Development selection | Frozen reverse | Reverse development | Fresh reverse holdout | Forward stops | Forward restarts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Forward parent | 1/3 | 4/9 | 5/18 | 18/18 | 18/18 |
+| Control 42 `model_6304` | 0/3 | 5/9 | 3/18 | 16/18 | 18/18 |
+| Dense 42 `model_6312` | 0/3 | 4/9 | 4/18 | 17/18 | 18/18 |
+| Control 43 `model_6320` | 0/3 | 5/9 | 4/18 | 18/18 | 18/18 |
+| Dense 43 `model_6312` | 0/3 | 5/9 | 2/18 | 16/18 | 18/18 |
+
+The 16 s [seed-42 replay at 10.60 s](../artifacts/g1-training/m6-reverse-density-v1/matched-seed42-reverse-10.60.mp4) ([provenance](../artifacts/g1-training/m6-reverse-density-v1/matched-seed42-reverse-10.60.json)) and [seed-43 replay at 10.80 s](../artifacts/g1-training/m6-reverse-density-v1/matched-seed43-reverse-10.80.mp4) ([provenance](../artifacts/g1-training/m6-reverse-density-v1/matched-seed43-reverse-10.80.json)) use the same −0.25 m/s command and native scene for the parent, Unitree, and selected and final saves. The forward parent remains the baseline. No lateral, turning or cross-mode candidate trials were promoted.
+
 ### Plan for the remaining M6 commands
 
 1. **Fix reverse settling.** Keep the forward-qualified actor as the parent. Require 3/3 reverse stops and all earlier forward, standing and push gates in the same export. Only then score lateral and turning one axis at a time with the isolated-axis protocol.

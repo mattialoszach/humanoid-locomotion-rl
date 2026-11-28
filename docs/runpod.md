@@ -541,7 +541,7 @@ The treatment alone incurs a planar-speed cost for the first four seconds after 
 
 **Check whether the action cap hid a gain.** In a separate diagnostic, apply `parent + scale × (braking − matched control)` on the four trainable tensors at iterations 6312 and 6323 for each seed. Score scales 1, 2, 4, 8 and 16 on development, then run a seed's best export on the frozen and fresh holdout gates only if it beats the parent on development. Once the rollouts diverge, this difference includes downstream training effects; it is not an isolated braking gradient. The [scale report](../artifacts/g1-training/m6-reverse-braking-v1/scale-probe-native/decision.json) (SHA-256 `319ef2cb8dacb64a417c4013e3a07c3d4f10a748b511ac46112005a025ee7cb8`) confirms the seed-42 8× direction improves the fresh reverse holdout from 5/18 to 9/18 but still passes only 1/3 frozen reverse, and drops to 9/18 forward stops and 6/18 restarts. Seed 43 has no comparable gain. The scale probe produces diagnostic ONNX exports, not resumable training checkpoints.
 
-**No GPU recommendation yet.** All four fits took less than three minutes of CPU training each. More of the same update, or globally increasing the cap, is not justified by this result. A further CPU test should concentrate actual zero-hold samples around reverse transitions with complete phase coverage while holding the validated forward handoff bank fixed. Require repeatable gains on fresh development and holdout cases without forward regressions before considering a larger training budget.
+**No GPU recommendation yet.** All four fits took less than three minutes of CPU training each. More of the same update, or globally increasing the cap, is not justified by this result. The [follow-up](#m6-denser-reverse-practice-on-cpu) concentrates actual zero-hold samples around reverse transitions with complete phase coverage while holding the validated forward handoff bank fixed.
 
 To reproduce, use the preceding recipe with fresh output, add `--braking` to the reverse bank builder, and replace the arms with `control` and `braking`. Generate the transition bank before fitting:
 
@@ -554,6 +554,38 @@ transition_sha=$(shasum -a 256 "$out/forward-transitions.npz" | cut -d ' ' -f 1)
 Pass `--transition-bank "$out/forward-transitions.npz" "$transition_sha"` to each fit and to the audit. The scorer verifies the protocol and uses the same native gates. The fixed forward-transition bank produced SHA-256 `fc5cfd7934f5fb552ebd08e2746e0d9e147d7184555a662cc256f2627bf02a21` in this run.
 
 Run the diagnostic with `uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_braking_scale_probe.py "$out" "$out/scale-probe" --parent-onnx "$parent_onnx"`.
+
+### M6 denser reverse practice on CPU
+
+**Hypothesis.** A higher share of uninterrupted reverse-to-zero holds may produce a better brake than increasing reward weight or optimizer step size. Re-run the earlier braking arm as the control. In the treatment, convert 30 otherwise unscheduled worlds to the same reverse schedule (15 → 45 reverse worlds, 5 → 15 per phase). Leave all 30 scheduled forward worlds in place and keep 15 unscheduled worlds. Incoming commands still span −0.32 to −0.21 m/s, and the new worlds use the same phase timing, move/hold durations and training-only braking cost. Keep the parent, all four action-retention banks, seeds 42/43, 90 worlds, and 36 updates fixed. The audit checks that each seed adds genuine *completed* four-second holds in every phase, not just more scheduled starts.
+
+**Scoring.** Freeze a fresh nine-case development bank and 18-case holdout before fitting. The [bank](../artifacts/g1-training/m6-reverse-density-v1/reverse-bank.json) uses seed `632331`, the same speed/phase strata and a pool of 10.00–11.58 s switch times (SHA-256 `e8929a04ad3f5b25c6c65e8b4427e150408e34525d286bfb76dc9ab5cdb25bef`). Development and holdout have distinct switch times; neither uses an isolated-axis or cross-mode time. Earlier off-grid banks may share a switch time, but not a speed/time pair. Rank only saves with a genuine two-second hold in all phases on development passes, then fewer late planar ticks, then earliest save. Report holdout on the selection and test any frozen qualifier against the full set of prior gates. A gain on development alone does not justify scaling.
+
+**Exposure and audit, November 28, 2026.** All four 90-world fits finished in under three minutes each on macOS CPU. Four-second reverse holds per phase increased from `[4, 5, 3]` to `[14, 10, 9]` on seed 42 and from `[4, 3, 0]` to `[10, 14, 9]` on seed 43. The [audit](../artifacts/g1-training/m6-reverse-density-v1/training-audit.json) verifies 40 checkpoint/export pairs, the exact paired YAMLs, signed coverage, finite training scalars and the braking signal in both arms (SHA-256 `dada802986c1ae244b23cc659cec5109ad6413b8d1fbba4bfec7026ed2a44c20`). All 20 control exports are byte-identical to the earlier braking exports. The peak raw-action RMS deviations were `0.001338` walking, `0.000734` standing, `0.001500` stopping and `0.001499` restarting. These are action differences on the four fixed banks, not guarantees about closed-loop performance.
+
+**Decision: no replacement and no GPU follow-up.** The [native decision report](../artifacts/g1-training/m6-reverse-density-v1/scores/decision.json) has SHA-256 `64ea82c8e747652603d902449a8a120e8c5dda2f44979ef8e1f7615b1a50c34c`. The [scores and matched replays](commands.md#denser-practice-does-not-clear-reverse) show no qualifying export and no repeatable holdout gain. [Eight selected and final exports](../artifacts/g1-training/m6-reverse-density-v1/action-parity.json) matched checkpoint raw actions on 236 observations apiece, within `1.79e-6` (report SHA-256 `46d586e6bb3162161d889fc5c398e8d949c7ed7ab70d2ff7371d8da07e9ec127`). Increasing the share of reverse holds was not enough in these short fits. Before fitting again, compare signed entry speed and foot support at genuine reverse switches in training and in the failed native cases. Change the sampler only if there is a measurable gap that phase coverage alone misses.
+
+To reproduce, use the [reverse CPU recipe](#m6-reverse-stop-follow-up) with a fresh `out`, the original forward parent and anchor bank, and the following changes:
+
+```sh
+transition="$run/m6-reverse-braking-v1/forward-transitions.npz"
+transition_sha=fc5cfd7934f5fb552ebd08e2746e0d9e147d7184555a662cc256f2627bf02a21
+uv run --locked python experiments/g1_m6_reverse_bank.py "$out/reverse-bank.json" --density
+(
+  cd third_party/unitree_rl_mjlab
+  for seed in 42 43; do
+    for arm in density-control dense; do
+      cpu "$root/remote/check_g1_reverse_practice.py" "$arm" "$parent" "$bank" \
+        "$out/$arm-seed$seed" --seed "$seed" --reverse-bank "$out/reverse-bank.json" \
+        --transition-bank "$transition" "$transition_sha"
+    done
+  done
+)
+cpu remote/audit_g1_reverse_practice.py "$out" "$parent" "$parent_onnx" "$bank" \
+  --density --transition-bank "$transition" "$transition_sha"
+uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_score_reverse.py \
+  "$out" "$out/scores" --parent-onnx "$parent_onnx"
+```
 
 ## Artifacts and observability
 
