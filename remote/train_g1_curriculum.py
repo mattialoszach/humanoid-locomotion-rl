@@ -24,11 +24,14 @@ if TYPE_CHECKING:
 Arm = Literal[
     "control", "delayed", "delayed-extension", "forward-focus", "forward-resume", "standing-control", "standing-exposure",
     "fast-forward-control", "fast-forward-tracking", "stop-control", "stop-settling", "exposure-control", "exposure-stops",
+    "stop-response-control", "stop-response-penalty",
 ]
 STANDING_ARMS = ("standing-control", "standing-exposure")
 FAST_FORWARD_ARMS = ("fast-forward-control", "fast-forward-tracking")
 STOP_EXPOSURE_ARMS = ("exposure-control", "exposure-stops")
-STOP_ARMS = ("stop-control", "stop-settling", *STOP_EXPOSURE_ARMS)
+STOP_RESPONSE_ARMS = ("stop-response-control", "stop-response-penalty")
+RETAINED_ARMS = (*STOP_EXPOSURE_ARMS, *STOP_RESPONSE_ARMS)
+STOP_ARMS = ("stop-control", "stop-settling", *RETAINED_ARMS)
 SHORT_PILOT_ARMS = (*FAST_FORWARD_ARMS, *STOP_ARMS)
 PARENT_RUN = "2026-11-26_13-51-44_g1-512-seed42-resume-CdRNg3"
 PARENT_ITERATION = 4900
@@ -150,6 +153,19 @@ def configure(cfg: TrainConfig, arm: Arm, run_name: str) -> None:
 
             probability = MOVING_STOP_PROBABILITY if arm == "exposure-stops" else BASE_STOP_PROBABILITY
             cfg.env.commands["twist"] = StopExposureCommandCfg.from_uniform(twist, probability)
+        if arm in STOP_RESPONSE_ARMS:
+            from mjlab.managers import RewardTermCfg
+
+            from g1_stop_exposure import BASE_STOP_PROBABILITY
+            from g1_stop_response import COST_NAME, COST_WEIGHT, StopResponseCommandCfg, stop_planar_margin
+
+            cfg.env.commands["twist"] = StopResponseCommandCfg.from_uniform(twist, BASE_STOP_PROBABILITY)
+            if arm == "stop-response-penalty":
+                if COST_NAME in cfg.env.rewards or not cfg.env.scale_rewards_by_dt:
+                    raise ValueError("Unexpected stop-margin term or reward scale.")
+                cfg.env.rewards[COST_NAME] = RewardTermCfg(
+                    func=stop_planar_margin, weight=COST_WEIGHT, params={"command_name": "twist"},
+                )
         if arm in SHORT_PILOT_ARMS:
             cfg.agent.max_iterations = SHORT_PILOT_UPDATES
             cfg.agent.save_interval = SHORT_PILOT_SAVE_INTERVAL
@@ -239,11 +255,14 @@ def register_resume_task(
                     "action_rms": self.walk_retention.report(),
                     "exposures": dict(zip(METRICS, command.exposure_totals.tolist(), strict=True)),
                 }}
+                if arm_has_response:
+                    infos["stop_response"] = command.response_report()
             super().save(path, infos)
             if observations is not None:
                 checkpoint = Path(path)
                 copyfile(checkpoint.with_name("policy.onnx"), checkpoint.with_suffix(".onnx"))
 
+    arm_has_response = hasattr(cfg.env.commands["twist"], "telemetry_protocol")
     task_id = f"{TASK}-Resume"
     register_mjlab_task(
         task_id=task_id,
@@ -286,8 +305,10 @@ def main() -> None:
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", args.run_name):
         parser.error("run name must contain only letters, digits, underscores or hyphens")
-    if args.retention_bank and args.arm not in STOP_EXPOSURE_ARMS:
-        parser.error("walking retention is limited to the paired stop-exposure experiment")
+    if args.retention_bank and args.arm not in RETAINED_ARMS:
+        parser.error("walking retention is limited to the paired stop experiments")
+    if args.arm in STOP_RESPONSE_ARMS and not (args.retention_bank and args.retention_start):
+        parser.error("stop response requires both walking retention and a warm start")
     if args.retention_start and not args.retention_bank:
         parser.error("a retention warm start requires the M5 observation bank")
     retention = (Path(args.retention_bank[0]), args.retention_bank[1]) if args.retention_bank else None

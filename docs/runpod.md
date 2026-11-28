@@ -404,12 +404,52 @@ To reproduce the warm CPU pilot, add `--warm-start ONNX SHA256` with `artifacts/
 
 ### M6 next CPU gate
 
-**Do not start the GPU for this step.** This is a proposed pair, not a launch-ready configuration. Test whether a reward that discourages repeated near-limit planar movement after a stop improves unseen timings without damaging the gait.
+**GPU no-go.** The paired CPU experiment below was completed on November 28, 2026. It did not justify scaling. No Pod, GPU job, or locked Linux run was started for this follow-up.
 
 1. **Change one term.** In both arms use the checksummed M5 native parent and retention bank, the GPU control `model_6320` ONNX final layer as the warm start, and the 20% eligible-stop sampler. This imports the single final layer; it is not an optimizer resume from `model_6320`. Freeze the same 98 inputs, normalizer, hidden layers, retention limit and physics. The treatment alone adds `-0.20 * clip((world_xy_pelvis_speed_mps - 0.08) / 0.04, 0, 1)^2` through the zero hold following a moving-to-zero event. The native limit stays at `0.10 m/s`; the proposed training term has a margin and saturates at `0.12 m/s`, leaving stock tracking to penalize larger speeds. Keep the yaw tracker unchanged. Log planar violations, last violation time, completed 2 s/4 s stop exposures by speed band and switch phase, and action retention. A CPU probe must show identical rewards for moving commands and stand-from-reset (including pushes), and test reset/resample clearing and next-tick timing in the pinned task. Stop-age/event state is training-only and never enters ONNX.
 2. **Use CPU evidence, not the best-looking frozen score.** Run the matched pair at 32 worlds for 36 updates per seed (`42`, `43`), saving every four updates. Score all saves on the frozen suites and use the existing 15 off-grid cases to select one save per arm and seed by passes, then fewer late planar violations, then earliest save. Before fitting, freeze a separate 27-case native validation bank: use NumPy seed `632027`, three speed bands on `[0.20, 0.80]`, and the three phase bins `(tick % 30) // 10`. Sample three speeds uniformly per speed/phase cell and nine distinct integer ticks per phase from `160..340` (3.2–6.8 s), excluding the ticks in the frozen and development suites. Keep these pairs out of development and any scripted training schedule. Score only the selected saves and the warm start on that bank. Compare late violations, final-window peak speed, tracking and falls, not just return. If training exposure has poor speed/phase coverage, fix the common CPU sampling before drawing a reward conclusion.
 3. **GPU go/no-go.** Request approval only if the CPU treatment passes M4/M5 and both extra walk/push guards on both seeds, keeps at least 8/9 on each stop suite, and gains at least 3/27 validation passes over both the matched control and warm start on one seed without a validation regression on the other. These are spend criteria, not acceptance thresholds. If one export clears all frozen gates, keep the GPU off and test restart. With no holdout gain, do not scale. Diagnose common exposure coverage first; if adequate, compare final-layer-only learning against a single capacity change under the same walking/standing action checks on CPU, not a blanket loosening of the trust region.
 4. **If approved, run one bounded GPU pair.** Prepare and verify a fresh checksummed launch bundle, source/lock/parent, allowed runtime YAML diff and locked Linux CPU smoke before asking the user to start the existing Pod. After CUDA and export parity checks, cap the same pair at 512 worlds and 75 updates per arm, exporting immutable saves every four updates. Score every save natively; preserve a qualifying save and record matched replays for an intermediate and the final export. No automatic extension or repeats. The forward gate remains 9/9 nominal and 9/9 shifted in the same single actor, with all earlier gates preserved; passing it is not the end of M6.
+
+**CPU preflight and pair.** The [live probe](../artifacts/g1-training/m6-stop-response-v1/probe.json) checked 16 worlds for 900 policy ticks, with the pinned Unitree revision and macOS reference dependencies (CUDA hidden). It verified 10 first post-stop samples, no added cost on 10,674 moving ticks or 1,483 non-transition stand ticks, and no cost in a perturbed stand-from-reset at 0.214 m/s. The handoff observation masks phase and retains the actual action; the proposal first charges the next integrated tick. Six command resamples and four partial resets cleared the stop state. For the reward, named free-joint XY velocity addresses expose the integrated world-frame pelvis velocity before the upstream interval push event; there is no extra physics step. The checkpoint metadata counts completed 2 s and 4 s uninterrupted zero holds and planar violations by incoming speed band and phase; reset-ending ticks are not counted as completed holds.
+
+The [training audit](../artifacts/g1-training/m6-stop-response-v1/training-audit.json) verifies all 40 checkpoints (final shared counter `151776` in every arm), unchanged normalizer and hidden weights, the `0.0015` anchor limit, finite TensorBoard scalars, and matching native and ONNX weights. The runtime YAML differs only by the reward term and run name within each pair. The first saves were byte-identical within each seed. [Raw action parity](../artifacts/g1-training/m6-stop-response-v1/action-parity.json) on the six selected and final checkpoints found maximum error `1.67e-6` across 196 walking, standing and post-stop observations per export. The 512-world [intent configs](../artifacts/g1-training/m6-stop-response-v1/gpu-intent/SHA256SUMS) resolve locally and have the same allowed diff. They are not a launch bundle and were not tested on locked Linux.
+
+**Decision.** The [frozen holdout](../artifacts/g1-training/m6-stop-response-v1/validation.json) was created before fitting (SHA-256 `1c748f5035f1c5810e55a63a86d2af3968cf10c7c2d03a4a66024de874908492`). The [native decision report](../artifacts/g1-training/m6-stop-response-v1/scores/decision.json), SHA-256 `d08de22073c49a2b5a999d501d2a5e522f8880c584bfb06c1aae85301a96b629`, records treatment gains of `−1` and `+2` versus the stronger baseline in seeds 42 and 43. Both selected treatment exports miss the 8/9 floor on at least one frozen suite. No export clears both 9/9 gates. The penalty can help some unseen cases but has not earned a GPU run; see the [scores and exposure limits](commands.md#stop-margin-cpu-result).
+
+**Next CPU experiment.** Fix coverage before increasing actor capacity or scaling PPO. Both arms in each seed completed 2 s in only six of the nine speed/phase cells. In the lowest speed band they completed only one four-second hold per arm per seed, all in the same phase third. Design a common sampler that covers every low-speed phase third without using any evaluation switch schedule; run a deterministic CPU coverage probe first. Keep the reward pair and all native gates fixed, and reserve a fresh 27-case validation bank before the next fit. A failed coverage probe is not a reason to try the GPU.
+
+Reproduce the CPU experiment from the repository root (fresh output):
+
+```sh
+root=$PWD
+run="$root/artifacts/g1-training"
+out="$run/m6-stop-response-repeat"
+parent="$run/m5-fast-forward-v1/transfer/fast-forward-control/model_6280.pt"
+bank="$run/m6-retained-ppo-bank-v1/m5-anchor.npz"
+bank_sha=ced78b99dfb8188080c304a2b825f3849c394efc12b46ab573aa49385fc2b69b
+warm="$run/m6-warm-pod-v1/native-scoring/exposure-control/pilot/model_6320.onnx"
+warm_sha=a80696c9c34ba1238226479f82670748d5478b31f725fdc1ceb1e5813952c0b5
+uv run --locked python experiments/g1_m6_stop_validation.py "$out/validation.json"
+cpu() {
+  CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1 WANDB_MODE=disabled OMP_NUM_THREADS=1 \
+    uv run --offline --no-project --python 3.12 --with-requirements "$root/remote/requirements-reference-macos.txt" \
+    --with onnx==1.23.2 --with imageio-ffmpeg==0.8.1 python -u "$@"
+}
+(
+  cd third_party/unitree_rl_mjlab
+  cpu "$root/remote/check_g1_stop_response.py" "$parent" "$warm" "$warm_sha" "$out/probe.json"
+  for seed in 42 43; do
+    for arm in stop-response-control stop-response-penalty; do
+      cpu "$root/remote/check_g1_walk_retention.py" "$arm" "$parent" "$bank" "$bank_sha" \
+        "$out/$arm-seed$seed" --seed "$seed" --warm-start "$warm" "$warm_sha"
+    done
+  done
+)
+cpu remote/audit_g1_stop_response.py "$out" "$parent" --bank-sha256 "$bank_sha" --warm "$warm" "$warm_sha"
+uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_score_stop_response.py \
+  "$out" "$out/scores" --warm "$warm" "$warm_sha"
+```
 
 ## Artifacts and observability
 

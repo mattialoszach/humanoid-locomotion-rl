@@ -1,0 +1,70 @@
+"""Freeze the off-grid validation schedule before fitting M6 stop response."""
+
+from argparse import ArgumentParser
+from hashlib import sha256
+import json
+from pathlib import Path
+from typing import TypedDict
+
+import numpy as np
+
+VALIDATION_SEED = 632027
+SPEED_BANDS = ((0.20, 0.40), (0.40, 0.60), (0.60, 0.80))
+EXCLUDED_TICKS = (217, 230, 235, 236, 240, 245, 250, 254, 255)
+SEEDS = (42, 43)
+ARMS = ("stop-response-control", "stop-response-penalty")
+
+
+class ValidationCase(TypedDict):
+    forward_mps: float
+    switch_tick: int
+    phase_bin: int
+    speed_band: int
+
+
+class ValidationBank(TypedDict):
+    protocol: str
+    seed: int
+    cases: list[ValidationCase]
+
+
+def validation_bank() -> ValidationBank:
+    rng = np.random.default_rng(VALIDATION_SEED)
+    cases: list[ValidationCase] = []
+    for phase in range(3):
+        eligible = [tick for tick in range(160, 341) if tick not in EXCLUDED_TICKS and tick % 30 // 10 == phase]
+        ticks = rng.choice(eligible, 9, replace=False).reshape(3, 3)
+        for band, (lo, hi) in enumerate(SPEED_BANDS):
+            cases.extend({"forward_mps": float(speed), "switch_tick": int(tick), "phase_bin": phase, "speed_band": band}
+                         for speed, tick in zip(rng.uniform(lo, hi, 3), ticks[band], strict=True))
+    return {"protocol": "m6-stop-response-validation-v1", "seed": VALIDATION_SEED, "cases": cases}
+
+
+def decision(results: dict, warm_passes: int) -> dict:
+    advances = []
+    qualifying = []
+    for seed in SEEDS:
+        control, treatment = (results[f"{arm}-seed{seed}"] for arm in ARMS)
+        gains = treatment["validation"]["passes"] - max(control["validation"]["passes"], warm_passes)
+        advances.append(gains)
+        qualifying.append(treatment["all_walk_stand_push_gates"]
+                          and min(treatment["nominal_passes"], treatment["shifted_passes"]) >= 8)
+    passed = [f"{name}/model_{iteration}" for name, result in results.items()
+              for iteration in result["passing_forward_iterations"]]
+    return {"cpu_forward_passes": passed, "validation_gain_vs_both_by_seed": dict(zip(SEEDS, advances, strict=True)),
+            "cpu_evidence_supports_gpu": bool(not passed and all(qualifying) and min(advances) >= 0 and max(advances) >= 3)}
+
+
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    payload = (json.dumps(validation_bank(), indent=2, allow_nan=False) + "\n").encode()
+    with args.output.open("xb") as stream:
+        stream.write(payload)
+    print(f"Validation schedule SHA-256: {sha256(payload).hexdigest()}")
+
+
+if __name__ == "__main__":
+    main()

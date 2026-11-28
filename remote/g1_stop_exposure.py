@@ -31,7 +31,8 @@ class StopExposureCommand(UniformVelocityCommand):
 
     def _resample_command(self, env_ids: torch.Tensor) -> None:
         at_reset = self.command_counter[env_ids] == 0
-        eligible = (~at_reset & (self.vel_command_b[env_ids, 0] > 0)
+        previous_forward = self.vel_command_b[env_ids, 0]
+        eligible = (~at_reset & (previous_forward > 0)
                     & (self.robot.data.root_link_lin_vel_b[env_ids, 0] >= MIN_FORWARD_SPEED_MPS))
         super()._resample_command(env_ids)
         standing = self.is_standing_env[env_ids]
@@ -39,7 +40,13 @@ class StopExposureCommand(UniformVelocityCommand):
             draw = torch.rand(standing.shape, device=self.device, generator=self.stop_rng)
             standing |= eligible & (draw < self.promotion_probability)
             self.is_standing_env[env_ids] = standing
-        events = torch.stack((eligible, eligible & standing, at_reset & standing))
+        self._record_resample(env_ids, previous_forward, eligible, eligible & standing, at_reset & standing)
+
+    def _record_resample(
+        self, env_ids: torch.Tensor, previous_forward: torch.Tensor, eligible: torch.Tensor,
+        stopped: torch.Tensor, standing_reset: torch.Tensor,
+    ) -> None:
+        events = torch.stack((eligible, stopped, standing_reset))
         for name, event in zip(METRICS, events.unbind(), strict=True):
             self.metrics[name][env_ids] += event
         self.exposure_totals += events.sum(dim=1)

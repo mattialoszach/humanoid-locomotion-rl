@@ -186,8 +186,24 @@ uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_stop
   --output "$root/m6-stop-crossover-repeat/scores.json"
 ```
 
+### Stop-margin CPU result
+
+The [paired CPU experiment](runpod.md#m6-next-cpu-gate) adds only the training penalty near the planar speed cutoff. The [decision report](../artifacts/g1-training/m6-stop-response-v1/scores/decision.json) selects saves by the 15 older development cases, then fewer late planar ticks, then earliest save. All four selected saves keep M4, M5, both extra walking speeds, and 20/20 on both sets of push headings. No export passes both stop suites.
+
+| Seed / arm | Selected save | Development | Nominal stops | Shifted stops | Fresh validation | Validation late planar ticks |
+| --- | --- | --- | --- | --- | --- | --- |
+| Warm start | `model_6320` | 9/15 | 8/9 | 8/9 | 17/27 | 139 |
+| 42 / control | `model_6288` | 11/15 | 7/9 | 8/9 | 20/27 | 97 |
+| 42 / penalty | `model_6288` | 11/15 | 7/9 | 7/9 | 19/27 | 79 |
+| 43 / control | `model_6315` | 10/15 | 8/9 | 7/9 | 18/27 | 71 |
+| 43 / penalty | `model_6315` | 9/15 | 5/9 | 7/9 | 20/27 | 94 |
+
+**What this rules out.** The treatment did not give a repeatable improvement, and neither selected treatment met the frozen-score floor needed to scale. At +0.25 m/s switching to zero at 4.60 s, all four selected saves still need 2.50–2.54 s to settle (limit 2.00 s). The training sample is thin: seed 42 selects a save that had seen one stop and no completed two-second post-stop holds in either arm. By the end, both seeds cover only six of nine speed/phase cells with completed two-second holds. This supports fixing common coverage on CPU. It does not show that the reward is useful once coverage improves, or that actor capacity is the cause.
+
+**Matched replays.** Unitree, M5 and seed 42's selected (`6288`) and final (`6315`) saves run the same 10 s trials: [+0.25 m/s, stop at 4.60 s](../artifacts/g1-training/m6-stop-response-v1/matched-seed42-025-460.mp4) ([provenance](../artifacts/g1-training/m6-stop-response-v1/matched-seed42-025-460.json)) and [+0.75 m/s, stop at 5.00 s](../artifacts/g1-training/m6-stop-response-v1/matched-seed42-075-500.mp4) ([provenance](../artifacts/g1-training/m6-stop-response-v1/matched-seed42-075-500.json)). The slow case misses for all four candidates. In the fast case both control saves pass, while the penalty save goes from late settling to a final-window speed violation. Each panel uses one actor throughout.
+
 ### Plan for the remaining M6 commands
 
-1. **Finish forward stops with one actor.** First run the [CPU-only stop-reward pair](runpod.md#m6-next-cpu-gate), not a third stop-frequency pilot. Require the frozen M4/M5 gates, both walking/push guards and 9/9 on both stop suites in the same save. Track off-grid results separately. A passing CPU save needs no GPU to complete this step. If CPU results justify scaling but no save passes, use the bounded, separately approved GPU pair below. If the reward does not improve holdouts, inspect transition coverage, then isolate actor capacity under the same retention checks rather than continuing the same run or relaxing the gate.
+1. **Finish forward stops with one actor.** The [CPU-only stop-reward pair](runpod.md#m6-next-cpu-gate) did not earn a GPU run. Verify broader transition coverage on CPU before repeating the pair, then isolate actor capacity under the same retention checks only if coverage is adequate and results still do not improve. Require the frozen M4/M5 gates, both walking/push guards and 9/9 on both stop suites in the same save. Track off-grid results separately. A passing CPU save needs no GPU to complete this step; otherwise use the bounded GPU plan only after the CPU go criterion and explicit approval.
 2. **Prove restart, then extend on CPU one axis at a time.** Freeze forward → zero → forward trials with both same and different forward restart speeds and ≥4 s of zero command. Require the existing stop deadline and a full quiet window before restart, plus matched walking RMSE and no falls across both moving holds. Next freeze matched active and stop windows for reverse −0.25 m/s, lateral ±0.25 m/s and turning ±0.50 rad/s. Score Unitree first, then the one learned actor. Use signed pelvis-axis velocity or yaw tracking, upright completion, and the same final quiet thresholds. If a mode needs training, add one command family and re-run all prior gates before adding the next. Keep the resolved scene, observation order, phase and action history unchanged at all handoffs.
 3. **Accept one command-conditioned actor after cross-mode regression.** One set of learned weights and one normalizer handle all commands. Multiple actors in one export do not qualify. Require all previous gates and the new transitions, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. Unitree supplies no training targets or candidate actions.

@@ -1,0 +1,170 @@
+"""Audit trusted CPU pilot configs, checkpoints, immutable exports, and logs."""
+
+from argparse import ArgumentParser
+from hashlib import file_digest
+from importlib.metadata import version
+import json
+from math import isfinite
+from pathlib import Path
+
+import numpy as np
+import onnx
+import torch
+import yaml
+from onnx import numpy_helper
+from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+from yaml.nodes import MappingNode, Node, ScalarNode
+
+from check_g1_stop_exposure import SINGLE_ACTOR_OPS
+from check_g1_walk_retention import CPU_UPDATES, RESPONSE_WORLDS
+from g1_stop_response import CELLS, COST_NAME, COUNTS, PHASE_BINS, SPEED_BINS
+from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, REGIMES
+from train_g1_curriculum import (
+    RETAINED_PILOT_SAVE_INTERVAL, STEPS, STOP_PARENT, STOP_RESPONSE_ARMS, UNITREE_REV, load_parent_state,
+)
+
+HEAD = {"mlp.6.weight", "mlp.6.bias"}
+SEEDS = (42, 43)
+SAVES = (*range(STOP_PARENT.iteration, STOP_PARENT.iteration + CPU_UPDATES, RETAINED_PILOT_SAVE_INTERVAL),
+         STOP_PARENT.iteration + CPU_UPDATES - 1)
+
+
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def field(node: Node, key: str, *, pop: bool = False) -> Node:
+    if isinstance(node, MappingNode):
+        for index, (name, value) in enumerate(node.value):
+            if isinstance(name, ScalarNode) and name.value == key:
+                if pop:
+                    node.value.pop(index)
+                return value
+    raise ValueError(f"Missing YAML field: {key}.")
+
+
+def verify_config(control: Path, treatment: Path, seed: int) -> None:
+    env, variant = (yaml.compose((path / "params/env.yaml").read_text()) for path in (control, treatment))
+    added = field(field(variant, "rewards"), COST_NAME, pop=True)
+    if yaml.serialize(added) != (
+        "func: !!python/name:g1_stop_response.stop_planar_margin ''\nparams:\n  command_name: twist\nweight: -0.2\n"
+    ) or yaml.serialize(env) != yaml.serialize(variant):
+        raise ValueError("Runtime environments differ beyond the pinned stop-margin term.")
+    scene = field(env, "scene")
+    twist = field(field(env, "commands"), "twist")
+    if any(node.value != expected for node, expected in (
+        (field(env, "seed"), str(seed)), (field(scene, "num_envs"), str(RESPONSE_WORLDS)),
+        (field(field(scene, "terrain"), "num_envs"), str(RESPONSE_WORLDS)),
+        (field(twist, "moving_stop_probability"), "0.2"), (field(twist, "telemetry_protocol"), "stop-response-v1"),
+    )):
+        raise ValueError("CPU environment does not match the frozen pair.")
+    agent, variant = (yaml.compose((path / "params/agent.yaml").read_text()) for path in (control, treatment))
+    for plan in (agent, variant):
+        field(plan, "run_name", pop=True)
+    if yaml.serialize(agent) != yaml.serialize(variant) or any(node.value != expected for node, expected in (
+        (field(agent, "seed"), str(seed)), (field(agent, "max_iterations"), str(CPU_UPDATES)),
+        (field(agent, "num_steps_per_env"), str(STEPS)),
+        (field(agent, "save_interval"), str(RETAINED_PILOT_SAVE_INTERVAL)),
+    )):
+        raise ValueError("CPU agent does not match the frozen pair.")
+
+
+def actor_tensors(path: Path) -> dict[str, np.ndarray]:
+    model = onnx.load(path, load_external_data=False)
+    onnx.checker.check_model(model, full_check=True)
+    graph = model.graph
+    if (tuple(node.op_type for node in graph.node) != SINGLE_ACTOR_OPS
+            or graph.input[0].type.tensor_type.shape.dim[-1].dim_value != 98
+            or graph.output[0].type.tensor_type.shape.dim[-1].dim_value != 29
+            or any(tensor.external_data for tensor in graph.initializer)):
+        raise ValueError(f"Unexpected single-actor export at {path}.")
+    tensors = {tensor.name: numpy_helper.to_array(tensor) for tensor in graph.initializer}
+    if not all(np.isfinite(tensor).all() for tensor in tensors.values()):
+        raise ValueError(f"Nonfinite ONNX weights at {path}.")
+    return tensors
+
+
+def audit(directory: Path, parent: dict, warm: dict, bank_digest: str, warm_digest: str) -> dict:
+    if {path.name for path in directory.glob("model_*.onnx")} != {f"model_{it}.onnx" for it in SAVES}:
+        raise ValueError(f"Unexpected checkpoint schedule at {directory}.")
+    saves = {}
+    previous_counts = np.zeros((len(COUNTS), CELLS), dtype=np.int64)
+    for iteration in SAVES:
+        checkpoint = directory / f"model_{iteration}.pt"
+        export = checkpoint.with_suffix(".onnx")
+        state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        info = state["infos"]
+        counter = STOP_PARENT.counter + (iteration - STOP_PARENT.iteration + 1) * STEPS
+        if state["iter"] != iteration or info["env_state"]["common_step_counter"] != counter:
+            raise ValueError(f"Unexpected step counter at {checkpoint}.")
+        actor = state["actor_state_dict"]
+        frozen = parent["actor_state_dict"]
+        if actor.keys() != frozen.keys() or any(not torch.equal(actor[name], frozen[name]) for name in actor.keys() - HEAD):
+            raise ValueError(f"A frozen actor tensor changed at {checkpoint}.")
+        tensors = actor_tensors(export)
+        if (tensors.keys() != warm.keys()
+                or any(not np.array_equal(tensors[name], warm[name]) for name in tensors.keys() - HEAD)
+                or any(not np.array_equal(tensors[name], actor[name].numpy()) for name in HEAD)):
+            raise ValueError(f"ONNX does not match its retained checkpoint at {export}.")
+        retained, coverage = info["walk_retention"], info["stop_response"]
+        rms = retained["action_rms"]
+        if (retained["bank_sha256"] != bank_digest or retained["start_sha256"] != warm_digest
+                or retained["rms_limit"] != ANCHOR_RMS_LIMIT or retained["damping"] != ANCHOR_DAMPING
+                or set(rms) != set(REGIMES) or not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 for value in rms.values())):
+            raise ValueError(f"Invalid retention metadata at {checkpoint}.")
+        counts = np.array([coverage[name] for name in COUNTS])
+        if (counts.shape != previous_counts.shape or (counts < previous_counts).any()
+                or (counts[0] < counts[1]).any() or (counts[1] < counts[2]).any() or (counts[3] < counts[4]).any()
+                or counts[0].sum() != retained["exposures"]["moving_to_zero"]):
+            raise ValueError(f"Invalid stop-coverage telemetry at {checkpoint}.")
+        previous_counts = counts
+        saves[export.name] = {"checkpoint_sha256": digest(checkpoint), "onnx_sha256": digest(export),
+                              "counter": counter, "retention": retained, "coverage": coverage}
+    events = EventAccumulator(str(directory), size_guidance={"scalars": 0}).Reload()
+    tags = events.Tags()["scalars"]
+    if not any(tag.startswith("Loss/") for tag in tags) or not all(
+        isfinite(event.value) for tag in tags for event in events.Scalars(tag)
+    ):
+        raise ValueError(f"Missing losses or nonfinite TensorBoard scalar at {directory}.")
+    completed = previous_counts[1].reshape(SPEED_BINS, PHASE_BINS)
+    return {"saves": saves, "finite_scalar_tags": len(tags),
+            "runtime_yaml_sha256": {name: digest(directory / "params" / name) for name in ("env.yaml", "agent.yaml")},
+            "completed_2s_per_speed_bin": completed.sum(axis=1).tolist(),
+            "completed_2s_per_phase_bin": completed.sum(axis=0).tolist(),
+            "completed_2s_cells": int(np.count_nonzero(completed))}
+
+
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("parent", type=Path)
+    parser.add_argument("--bank-sha256", required=True)
+    parser.add_argument("--warm", nargs=2, metavar=("ONNX", "SHA256"), required=True)
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    parent = load_parent_state(args.parent, STOP_PARENT)
+    warm_path, warm_digest = Path(args.warm[0]), args.warm[1]
+    if digest(warm_path) != warm_digest:
+        raise ValueError("Warm-start checksum mismatch.")
+    warm = actor_tensors(warm_path)
+    runs = {}
+    for seed in SEEDS:
+        names = [f"{arm}-seed{seed}" for arm in STOP_RESPONSE_ARMS]
+        directories = [args.root / name / "pilot" for name in names]
+        verify_config(*directories, seed)
+        for name, directory in zip(names, directories, strict=True):
+            runs[name] = audit(directory, parent, warm, args.bank_sha256, warm_digest)
+        first = f"model_{SAVES[0]}.onnx"
+        if len({runs[name]["saves"][first]["onnx_sha256"] for name in names}) != 1:
+            raise ValueError(f"The matched first exports must be identical (seed {seed}).")
+    report = {"unitree_revision": UNITREE_REV, "parent_sha256": STOP_PARENT.sha256, "warm_sha256": warm_digest,
+              "versions": {name: version(name) for name in ("mjlab", "mujoco", "mujoco-warp", "rsl-rl-lib", "torch")},
+              "validation_sha256": digest(args.root / "validation.json"), "runs": runs}
+    with (args.root / "training-audit.json").open("x") as stream:
+        stream.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    print(f"Verified {len(runs) * len(SAVES)} checkpoint/export pairs and exact paired runtime YAML differences.")
+
+
+if __name__ == "__main__":
+    main()
