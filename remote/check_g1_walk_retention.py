@@ -16,11 +16,13 @@ CPU_UPDATES = 36
 RESPONSE_WORLDS = 32
 WIDE_RESPONSE_WORLDS = 192
 COHORT_WORLDS = 90
+PENULTIMATE_ARM = "stop-cohort-penultimate"
+CAPACITY_ARMS = ("stop-cohort-control", PENULTIMATE_ARM)
 
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("arm", choices=RETAINED_ARMS)
+    parser.add_argument("arm", choices=(*RETAINED_ARMS, PENULTIMATE_ARM))
     parser.add_argument("parent", type=Path)
     parser.add_argument("bank", type=Path)
     parser.add_argument("bank_sha256")
@@ -30,7 +32,9 @@ def main() -> None:
     parser.add_argument("--smoke", action="store_true", help="Run one CPU update in the stop-response arms.")
     parser.add_argument("--wide", action="store_true", help="Use 192 worlds for stop-response coverage.")
     args = parser.parse_args()
-    response = args.arm in STOP_TELEMETRY_ARMS
+    penultimate = args.arm == PENULTIMATE_ARM
+    arm = CAPACITY_ARMS[0] if penultimate else args.arm
+    response = arm in STOP_TELEMETRY_ARMS
     if response and (args.seed not in (42, 43) or not args.warm_start):
         parser.error("stop response requires seed 42 or 43 and the warm start")
     if (args.smoke and not response) or (args.wide and (args.smoke or args.arm not in STOP_RESPONSE_ARMS)):
@@ -43,14 +47,16 @@ def main() -> None:
     import torch
     from scripts.train import TrainConfig, run_train
 
+    from g1_walk_retention import OUTPUT_PARAMETERS, PENULTIMATE_PARAMETERS
+
     if torch.cuda.is_available():
         raise RuntimeError("This retained PPO pilot must run on CPU.")
     torch.set_num_threads(1)
     parent = load_parent_state(args.parent, STOP_PARENT)
     cfg = TrainConfig.from_task(TASK)
-    configure(cfg, args.arm, f"cpu-retention-{args.arm}")
+    configure(cfg, arm, f"cpu-retention-{args.arm}")
     cfg.agent.seed = cfg.env.seed = args.seed
-    cfg.env.scene.num_envs = (1 if args.smoke else COHORT_WORLDS if args.arm in STOP_COHORT_ARMS
+    cfg.env.scene.num_envs = (1 if args.smoke else COHORT_WORLDS if arm in STOP_COHORT_ARMS
                               else WIDE_RESPONSE_WORLDS if args.wide else RESPONSE_WORLDS if response else CPU_WORLDS)
     cfg.agent.max_iterations = 1 if args.smoke else CPU_UPDATES
     cfg.agent.save_interval = RETAINED_PILOT_SAVE_INTERVAL if response else 8
@@ -59,11 +65,12 @@ def main() -> None:
     copyfile(args.parent, parent_dir / f"model_{STOP_PARENT.iteration}.pt")
     run = args.output / "pilot"
     warm = (Path(args.warm_start[0]), args.warm_start[1]) if args.warm_start else None
-    run_train(register_resume_task(cfg, (args.bank, args.bank_sha256), warm), cfg, run)
+    run_train(register_resume_task(cfg, (args.bank, args.bank_sha256), warm, penultimate=penultimate), cfg, run)
     finished = torch.load(run / f"model_{STOP_PARENT.iteration + cfg.agent.max_iterations - 1}.pt", weights_only=True)
     actor, parent_actor = (state["actor_state_dict"] for state in (finished, parent))
     changed = {name for name in actor if not torch.equal(actor[name], parent_actor[name])}
-    if changed != {"mlp.6.weight", "mlp.6.bias"}:
+    expected = OUTPUT_PARAMETERS | PENULTIMATE_PARAMETERS if penultimate else OUTPUT_PARAMETERS
+    if changed != expected:
         raise ValueError(f"Unexpected changed actor parameters: {changed}.")
     infos = finished["infos"]
     if infos["env_state"]["common_step_counter"] != STOP_PARENT.counter + cfg.agent.max_iterations * cfg.agent.num_steps_per_env:

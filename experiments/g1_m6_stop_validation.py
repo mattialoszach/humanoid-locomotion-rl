@@ -12,11 +12,14 @@ VALIDATION_SEED = 632027
 WIDE_VALIDATION_SEED = 632192
 COHORT_VALIDATION_SEED = 632090
 COHORT_VALIDATION_PROTOCOL = "m6-stop-cohort-validation-v1"
+CAPACITY_VALIDATION_SEED = 632091
+CAPACITY_VALIDATION_PROTOCOL = "m6-stop-capacity-validation-v1"
 SPEED_BANDS = ((0.20, 0.40), (0.40, 0.60), (0.60, 0.80))
 EXCLUDED_TICKS = (217, 230, 235, 236, 240, 245, 250, 254, 255)
 SEEDS = (42, 43)
 ARMS = ("stop-response-control", "stop-response-penalty")
 COHORT_ARMS = ("stop-cohort-control", "stop-cohort-penalty")
+CAPACITY_ARMS = ("stop-cohort-control", "stop-cohort-penultimate")
 
 
 class ValidationCase(TypedDict):
@@ -32,15 +35,18 @@ class ValidationBank(TypedDict):
     cases: list[ValidationCase]
 
 
-def validation_bank(*, wide: bool = False, cohort: bool = False) -> ValidationBank:
-    if wide and cohort:
+def validation_bank(*, wide: bool = False, cohort: bool = False, capacity: bool = False) -> ValidationBank:
+    if sum((wide, cohort, capacity)) > 1:
         raise ValueError("Choose one validation protocol.")
-    seed = COHORT_VALIDATION_SEED if cohort else WIDE_VALIDATION_SEED if wide else VALIDATION_SEED
+    seed = (CAPACITY_VALIDATION_SEED if capacity else COHORT_VALIDATION_SEED if cohort
+            else WIDE_VALIDATION_SEED if wide else VALIDATION_SEED)
     excluded = set(EXCLUDED_TICKS)
-    if wide or cohort:
+    if wide or cohort or capacity:
         excluded.update(case["switch_tick"] for case in validation_bank()["cases"])
-    if cohort:
+    if cohort or capacity:
         excluded.update(case["switch_tick"] for case in validation_bank(wide=True)["cases"])
+    if capacity:
+        excluded.update(case["switch_tick"] for case in validation_bank(cohort=True)["cases"])
     rng = np.random.default_rng(seed)
     cases: list[ValidationCase] = []
     for phase in range(3):
@@ -49,7 +55,8 @@ def validation_bank(*, wide: bool = False, cohort: bool = False) -> ValidationBa
         for band, (lo, hi) in enumerate(SPEED_BANDS):
             cases.extend({"forward_mps": float(speed), "switch_tick": int(tick), "phase_bin": phase, "speed_band": band}
                          for speed, tick in zip(rng.uniform(lo, hi, 3), ticks[band], strict=True))
-    protocol = (COHORT_VALIDATION_PROTOCOL if cohort else "m6-stop-response-validation-wide-v1" if wide
+    protocol = (CAPACITY_VALIDATION_PROTOCOL if capacity else COHORT_VALIDATION_PROTOCOL if cohort
+                else "m6-stop-response-validation-wide-v1" if wide
                 else "m6-stop-response-validation-v1")
     return {"protocol": protocol, "seed": seed, "cases": cases}
 
@@ -93,9 +100,11 @@ def main() -> None:
     protocol = parser.add_mutually_exclusive_group()
     protocol.add_argument("--wide", action="store_true")
     protocol.add_argument("--cohort", action="store_true")
+    protocol.add_argument("--capacity", action="store_true")
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    payload = (json.dumps(validation_bank(wide=args.wide, cohort=args.cohort), indent=2, allow_nan=False) + "\n").encode()
+    bank = validation_bank(wide=args.wide, cohort=args.cohort, capacity=args.capacity)
+    payload = (json.dumps(bank, indent=2, allow_nan=False) + "\n").encode()
     with args.output.open("xb") as stream:
         stream.write(payload)
     print(f"Validation schedule SHA-256: {sha256(payload).hexdigest()}")

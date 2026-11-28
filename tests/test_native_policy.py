@@ -127,6 +127,32 @@ class NativePolicyTests(unittest.TestCase):
         actor.assert_called_once()
         np.testing.assert_array_equal(actor.call_args.args[1], before)
 
+    def test_restart_restores_phase_on_the_existing_clock_without_clearing_state(self) -> None:
+        run = NativePolicyRun(DEFAULT_BUNDLE, load_official_actor(DEFAULT_POLICY))
+        with self.assertRaisesRegex(ValueError, "from standing"):
+            run.restart_walking(0.75)
+        run.stop_walking()
+        run.step()
+        with self.assertRaisesRegex(ValueError, "policy boundary"):
+            run.restart_walking(0.75)
+        for _ in range(2 * DECIMATION - 1):
+            run.step()
+        with self.assertRaisesRegex(ValueError, "Forward walk command"):
+            run.restart_walking(0.0)
+        position, velocity, targets = run.data.qpos.copy(), run.data.qvel.copy(), run.target.copy()
+        observation = run.observation(2, run.previous_action).copy()
+        run.restart_walking(0.75)
+        self.assertEqual(run.substep, 2 * DECIMATION)
+        self.assertAlmostEqual(run.data.time, 2 * DECIMATION * PHYSICS_DT)
+        np.testing.assert_array_equal(run.data.qpos, position)
+        np.testing.assert_array_equal(run.data.qvel, velocity)
+        np.testing.assert_array_equal(run.target, targets)
+        observation[0, 6:11] = (0.75, 0.0, 0.0, sin(radians(24)), cos(radians(24)))
+        with patch("humanoid_learning.native_policy.actor_action", return_value=run.previous_action) as actor:
+            run.step()
+        actor.assert_called_once()
+        np.testing.assert_allclose(actor.call_args.args[1], observation, rtol=0, atol=1e-7)
+
     def test_overtilted_walk_stops_without_automatic_reset(self) -> None:
         run = NativePolicyRun(DEFAULT_BUNDLE, load_official_actor(DEFAULT_POLICY))
         run.reset(seconds=10)

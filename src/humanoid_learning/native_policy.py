@@ -125,10 +125,14 @@ class NativePolicyRun:
     def reset(self, *, seconds: int = REFERENCE_SECONDS, forward_mps: float = COMMAND[0]) -> None:
         if not REFERENCE_SECONDS <= seconds <= MAX_WALK_SECONDS:
             raise ValueError(f"Walk duration must be between {REFERENCE_SECONDS} and {MAX_WALK_SECONDS} seconds.")
+        self._reset(seconds, self._forward_command(forward_mps))
+
+    @staticmethod
+    def _forward_command(forward_mps: float) -> tuple[float, float, float]:
         min_speed, max_speed = FORWARD_MPS_RANGE
         if not min_speed <= forward_mps <= max_speed:
             raise ValueError(f"Forward walk command must be between {min_speed} and {max_speed} m/s.")
-        self._reset(seconds, (forward_mps, 0.0, 0.0))
+        return (forward_mps, 0.0, 0.0)
 
     def reset_stand(self, *, seconds: int) -> None:
         if not REFERENCE_SECONDS <= seconds <= MAX_STAND_SECONDS:
@@ -140,6 +144,12 @@ class NativePolicyRun:
         if self.finished() or self.substep % DECIMATION:
             raise ValueError("Switch to standing only at an active policy boundary.")
         self.command = STAND_COMMAND
+
+    def restart_walking(self, forward_mps: float) -> None:
+        """Resume walking on the same policy and simulation clocks."""
+        if self.finished() or self.substep % DECIMATION or self.command != STAND_COMMAND:
+            raise ValueError("Restart only from standing at an active policy boundary.")
+        self.command = self._forward_command(forward_mps)
 
     def _reset(self, seconds: int, command: tuple[float, float, float]) -> None:
         mujoco.mj_resetData(self.model, self.data)

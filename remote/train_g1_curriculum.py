@@ -213,6 +213,7 @@ def resolved_env_snapshot(env: ManagerBasedRlEnvCfg) -> dict:
 
 def register_resume_task(
     cfg: TrainConfig, retention_bank: tuple[Path, str] | None = None, retention_start: tuple[Path, str] | None = None,
+    *, penultimate: bool = False,
 ) -> str:
     """Use the Unitree trainer with an adaptive-rate restore after checkpoint load."""
     from mjlab.tasks.registry import load_env_cfg, register_mjlab_task
@@ -243,11 +244,12 @@ def register_resume_task(
                 self.alg.learning_rate = float(group["lr"])
                 print(f"[INFO] Restored adaptive learning rate {self.alg.learning_rate:.9g} from checkpoint.")
             if observations is not None:
-                from g1_walk_retention import WalkRetention, warm_start
+                from g1_walk_retention import PenultimateWalkRetention, WalkRetention, warm_start
 
                 if retention_start is not None:
                     warm_start(self.alg, *retention_start)
-                self.walk_retention = WalkRetention(self.alg, observations)
+                retention = PenultimateWalkRetention if penultimate else WalkRetention
+                self.walk_retention = retention(self.alg, observations)
             return infos
 
         def save(self, path: str, infos: dict | None = None) -> None:

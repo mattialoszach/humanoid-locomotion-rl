@@ -9,9 +9,9 @@ from experiments.g1_m6_stop_validation import (
 class StopResponseProtocolTests(unittest.TestCase):
     def test_validation_is_deterministic_off_grid_and_stratified(self) -> None:
         ticks = set(EXCLUDED_TICKS)
-        for wide, cohort in ((False, False), (True, False), (False, True)):
-            bank = validation_bank(wide=wide, cohort=cohort)
-            self.assertEqual(bank, validation_bank(wide=wide, cohort=cohort))
+        for protocol in ({}, {"wide": True}, {"cohort": True}, {"capacity": True}):
+            bank = validation_bank(**protocol)
+            self.assertEqual(bank, validation_bank(**protocol))
             counts = Counter()
             for case in bank["cases"]:
                 tick, phase, band = case["switch_tick"], case["phase_bin"], case["speed_band"]
@@ -25,6 +25,8 @@ class StopResponseProtocolTests(unittest.TestCase):
             self.assertEqual(counts, Counter({(phase, band): 3 for phase in range(3) for band in range(3)}))
         with self.assertRaises(ValueError):
             validation_bank(wide=True, cohort=True)
+        with self.assertRaises(ValueError):
+            validation_bank(cohort=True, capacity=True)
 
     def test_wide_probe_requires_all_cells_and_long_holds_at_low_speed(self) -> None:
         coverage = {"completed_2s": [3] * 9, "completed_4s": [1, 1, 1, 0, 0, 0, 0, 0, 0]}

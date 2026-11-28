@@ -9,7 +9,7 @@ from pathlib import Path
 from g1_m6_retention import Export, reference_scores, score
 from g1_m6_stop_crossover import CrossoverRun, OFF_GRID, SHIFTED_SCHEDULE, SUITES, timing
 from g1_m6_stop_validation import (
-    ARMS, COHORT_ARMS, EXCLUDED_TICKS, SEEDS, cohort_coverage, decision, validation_bank, wide_coverage,
+    ARMS, CAPACITY_ARMS, COHORT_ARMS, EXCLUDED_TICKS, SEEDS, cohort_coverage, decision, validation_bank, wide_coverage,
 )
 from g1_m6_zero_twist import guard
 from humanoid_learning.native_policy import DEFAULT_BUNDLE, POLICY_DT, NativePolicyRun
@@ -108,21 +108,23 @@ def main() -> None:
     protocol = parser.add_mutually_exclusive_group()
     protocol.add_argument("--wide", action="store_true")
     protocol.add_argument("--cohort", action="store_true")
+    protocol.add_argument("--capacity", action="store_true")
     args = parser.parse_args()
     frozen = args.root / "validation.json"
     bank = json.loads(frozen.read_bytes())
     excluded = {round(switch / POLICY_DT) for suite in SUITES.values() for _, switch in suite}
-    if bank != validation_bank(wide=args.wide, cohort=args.cohort) or excluded != set(EXCLUDED_TICKS):
+    if bank != validation_bank(wide=args.wide, cohort=args.cohort, capacity=args.capacity) or excluded != set(EXCLUDED_TICKS):
         raise ValueError("Invalid frozen stop-response validation schedule.")
     validation = tuple((case["forward_mps"], case["switch_tick"] * POLICY_DT) for case in bank["cases"])
     audit = json.loads((args.root / "training-audit.json").read_bytes())
     warm_path, warm_digest = args.warm
-    arms = COHORT_ARMS if args.cohort else ARMS
-    worlds = 90 if args.cohort else 192 if args.wide else 32
+    cohort = args.cohort or args.capacity
+    arms = CAPACITY_ARMS if args.capacity else COHORT_ARMS if cohort else ARMS
+    worlds = 90 if cohort else 192 if args.wide else 32
     if (audit["validation_sha256"] != sha256(frozen.read_bytes()).hexdigest()
             or audit["warm_sha256"] != warm_digest
             or audit.get("worlds", 32) != worlds
-            or audit.get("cohort_protocol") != ("phase-grid-v1" if args.cohort else None)
+            or audit.get("cohort_protocol") != ("phase-grid-v1" if cohort else None)
             or set(audit["runs"]) != {f"{arm}-seed{seed}" for seed in SEEDS for arm in arms}):
         raise ValueError("The audited runs, validation schedule or warm start do not match.")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -132,19 +134,20 @@ def main() -> None:
     warm = Export(Path(warm_path), warm_digest, official).actor
     warm_scores = stop_report(CrossoverRun(warm, warm), validation, reference, warm_digest)
     with ProcessPoolExecutor(args.workers) as pool:
-        jobs = {name: pool.submit(score_run, args.root, args.output, name, validation, record["saves"], cohort=args.cohort)
+        jobs = {name: pool.submit(score_run, args.root, args.output, name, validation, record["saves"], cohort=cohort)
                 for name, record in audit["runs"].items()}
         results = {name: job.result() for name, job in jobs.items()}
     report = {"protocol": "m6-stop-response-cpu-v1", "validation_sha256": sha256(frozen.read_bytes()).hexdigest(),
               "warm": warm_scores, "selected": results}
     coverage_passed = True
-    if args.wide or args.cohort:
+    if args.wide or cohort:
         final = f"model_{SAVES[-1]}.onnx"
         coverage = {name: record["saves"][final]["coverage"] for name, record in audit["runs"].items()}
         probes = {str(seed): audit["probes"][str(seed)]["coverage"] for seed in SEEDS}
-        coverage_passed = (all(cohort_coverage(value, final=True) for value in coverage.values()) if args.cohort
+        coverage_passed = (all(cohort_coverage(value, final=True) for value in coverage.values()) if cohort
                            else all(map(wide_coverage, (*probes.values(), *coverage.values()))))
-        report.update(protocol="m6-stop-cohort-cpu-v1" if args.cohort else "m6-stop-response-cpu-wide-v1",
+        report.update(protocol=("m6-stop-capacity-cpu-v1" if args.capacity else "m6-stop-cohort-cpu-v1" if cohort
+                                else "m6-stop-response-cpu-wide-v1"),
                       probe_coverage=probes, final_coverage=coverage,
                       coverage_passed=coverage_passed)
     gate = decision(results, warm_scores["passes"], coverage_passed=coverage_passed, arms=arms)

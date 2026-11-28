@@ -13,19 +13,21 @@ import torch
 import yaml
 from onnx import numpy_helper
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+from torch.nn import functional
 from yaml.nodes import MappingNode, Node, ScalarNode
 
 from check_g1_stop_exposure import SINGLE_ACTOR_OPS
 from check_g1_stop_response import COHORT_PROBE_WORLDS, PROBE_TICKS
-from check_g1_walk_retention import COHORT_WORLDS, CPU_UPDATES, RESPONSE_WORLDS, WIDE_RESPONSE_WORLDS
+from check_g1_walk_retention import (
+    CAPACITY_ARMS, COHORT_WORLDS, CPU_UPDATES, PENULTIMATE_ARM, RESPONSE_WORLDS, WIDE_RESPONSE_WORLDS,
+)
 from g1_stop_cohort import COHORT_COUNTS, COHORT_PROTOCOL
 from g1_stop_response import CELLS, COST_NAME, COUNTS, PHASE_BINS, SPEED_BINS
-from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, REGIMES
+from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, OUTPUT_PARAMETERS, PENULTIMATE_PARAMETERS, REGIMES, read_bank
 from train_g1_curriculum import (
     RETAINED_PILOT_SAVE_INTERVAL, STEPS, STOP_COHORT_ARMS, STOP_PARENT, STOP_RESPONSE_ARMS, UNITREE_REV, load_parent_state,
 )
 
-HEAD = {"mlp.6.weight", "mlp.6.bias"}
 SEEDS = (42, 43)
 SAVES = (*range(STOP_PARENT.iteration, STOP_PARENT.iteration + CPU_UPDATES, RETAINED_PILOT_SAVE_INTERVAL),
          STOP_PARENT.iteration + CPU_UPDATES - 1)
@@ -46,13 +48,16 @@ def field(node: Node, key: str, *, pop: bool = False) -> Node:
     raise ValueError(f"Missing YAML field: {key}.")
 
 
-def verify_config(control: Path, treatment: Path, seed: int, worlds: int, *, cohort: bool) -> None:
+def verify_config(control: Path, treatment: Path, seed: int, worlds: int, *, cohort: bool, capacity: bool) -> None:
     env, variant = (yaml.compose((path / "params/env.yaml").read_text()) for path in (control, treatment))
-    added = field(field(variant, "rewards"), COST_NAME, pop=True)
-    if yaml.serialize(added) != (
-        "func: !!python/name:g1_stop_response.stop_planar_margin ''\nparams:\n  command_name: twist\nweight: -0.2\n"
-    ) or yaml.serialize(env) != yaml.serialize(variant):
-        raise ValueError("Runtime environments differ beyond the pinned stop-margin term.")
+    if not capacity:
+        added = field(field(variant, "rewards"), COST_NAME, pop=True)
+        if yaml.serialize(added) != (
+            "func: !!python/name:g1_stop_response.stop_planar_margin ''\nparams:\n  command_name: twist\nweight: -0.2\n"
+        ):
+            raise ValueError("Unexpected stop-margin term.")
+    if yaml.serialize(env) != yaml.serialize(variant):
+        raise ValueError("Runtime environments do not match after allowed differences.")
     scene = field(env, "scene")
     twist = field(field(env, "commands"), "twist")
     if any(node.value != expected for node, expected in (
@@ -98,12 +103,30 @@ def cohort_counts(coverage: dict) -> np.ndarray:
     return counts
 
 
-def audit(directory: Path, parent: dict, warm: dict, bank_digest: str, warm_digest: str, *, cohort: bool) -> dict:
+def anchor_actions(tensors: dict[str, np.ndarray], bank: tuple[np.ndarray, ...]) -> tuple[torch.Tensor, ...]:
+    weights = {name: torch.from_numpy(value.copy()) for name, value in tensors.items()}
+    mean, std = (value for name, value in weights.items() if not name.startswith("mlp."))
+    results = []
+    for observations in bank:
+        features = (torch.from_numpy(observations) - mean) / std
+        for layer in (0, 2, 4, 6):
+            features = functional.linear(features, weights[f"mlp.{layer}.weight"], weights[f"mlp.{layer}.bias"])
+            if layer < 6:
+                features = functional.elu(features)
+        results.append(features)
+    return tuple(results)
+
+
+def audit(
+    directory: Path, parent: dict, warm: dict, bank_digest: str, warm_digest: str, *, cohort: bool,
+    trainable: frozenset[str] = OUTPUT_PARAMETERS, bank: tuple[np.ndarray, ...] = (),
+) -> dict:
     if {path.name for path in directory.glob("model_*.onnx")} != {f"model_{it}.onnx" for it in SAVES}:
         raise ValueError(f"Unexpected checkpoint schedule at {directory}.")
     saves = {}
     previous_counts = np.zeros((len(COUNTS), CELLS), dtype=np.int64)
     previous_cohort = np.zeros((len(COHORT_COUNTS), CELLS), dtype=np.int64)
+    baseline = anchor_actions(warm, bank) if bank else ()
     for iteration in SAVES:
         checkpoint = directory / f"model_{iteration}.pt"
         export = checkpoint.with_suffix(".onnx")
@@ -114,12 +137,12 @@ def audit(directory: Path, parent: dict, warm: dict, bank_digest: str, warm_dige
             raise ValueError(f"Unexpected step counter at {checkpoint}.")
         actor = state["actor_state_dict"]
         frozen = parent["actor_state_dict"]
-        if actor.keys() != frozen.keys() or any(not torch.equal(actor[name], frozen[name]) for name in actor.keys() - HEAD):
+        if actor.keys() != frozen.keys() or any(not torch.equal(actor[name], frozen[name]) for name in actor.keys() - trainable):
             raise ValueError(f"A frozen actor tensor changed at {checkpoint}.")
         tensors = actor_tensors(export)
         if (tensors.keys() != warm.keys()
-                or any(not np.array_equal(tensors[name], warm[name]) for name in tensors.keys() - HEAD)
-                or any(not np.array_equal(tensors[name], actor[name].numpy()) for name in HEAD)):
+                or any(not np.array_equal(tensors[name], warm[name]) for name in tensors.keys() - trainable)
+                or any(not np.array_equal(tensors[name], actor[name].numpy()) for name in trainable)):
             raise ValueError(f"ONNX does not match its retained checkpoint at {export}.")
         retained, coverage = info["walk_retention"], info["stop_response"]
         rms = retained["action_rms"]
@@ -127,6 +150,15 @@ def audit(directory: Path, parent: dict, warm: dict, bank_digest: str, warm_dige
                 or retained["rms_limit"] != ANCHOR_RMS_LIMIT or retained["damping"] != ANCHOR_DAMPING
                 or set(rms) != set(REGIMES) or not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 for value in rms.values())):
             raise ValueError(f"Invalid retention metadata at {checkpoint}.")
+        if bank:
+            actions = anchor_actions(tensors, bank)
+            measured = {name: float((action - start).square().mean().sqrt()) for name, action, start in
+                        zip(REGIMES, actions, baseline, strict=True)}
+            if not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 and abs(value - rms[name]) <= 1e-6
+                       for name, value in measured.items()):
+                raise ValueError(f"Independent anchor action RMS mismatch at {checkpoint}: {measured} vs {rms}.")
+            if iteration == SAVES[-1] and any(np.array_equal(tensors[name], warm[name]) for name in trainable):
+                raise ValueError(f"At least one permitted tensor did not move from the warm start at {checkpoint}.")
         counts = np.array([coverage[name] for name in COUNTS])
         if (counts.shape != previous_counts.shape or (counts < previous_counts).any()
                 or (counts[0] < counts[1]).any() or (counts[1] < counts[2]).any() or (counts[3] < counts[4]).any()
@@ -140,6 +172,8 @@ def audit(directory: Path, parent: dict, warm: dict, bank_digest: str, warm_dige
             previous_cohort = scheduled
         saves[export.name] = {"checkpoint_sha256": digest(checkpoint), "onnx_sha256": digest(export),
                               "counter": counter, "retention": retained, "coverage": coverage}
+        if bank:
+            saves[export.name]["measured_action_rms"] = measured
     events = EventAccumulator(str(directory), size_guidance={"scalars": 0}).Reload()
     tags = events.Tags()["scalars"]
     if not any(tag.startswith("Loss/") for tag in tags) or not all(
@@ -159,35 +193,45 @@ def main() -> None:
     parser.add_argument("root", type=Path)
     parser.add_argument("parent", type=Path)
     parser.add_argument("--bank-sha256", required=True)
+    parser.add_argument("--bank", type=Path, help="Checksummed retention bank required for the capacity audit.")
     parser.add_argument("--warm", nargs=2, metavar=("ONNX", "SHA256"), required=True)
     protocol = parser.add_mutually_exclusive_group()
     protocol.add_argument("--wide", action="store_true")
     protocol.add_argument("--cohort", action="store_true")
+    protocol.add_argument("--capacity", action="store_true")
     args = parser.parse_args()
+    if args.capacity != (args.bank is not None):
+        parser.error("--capacity and --bank must be used together")
     torch.set_num_threads(1)
     parent = load_parent_state(args.parent, STOP_PARENT)
     warm_path, warm_digest = Path(args.warm[0]), args.warm[1]
     if digest(warm_path) != warm_digest:
         raise ValueError("Warm-start checksum mismatch.")
     warm = actor_tensors(warm_path)
-    worlds = COHORT_WORLDS if args.cohort else WIDE_RESPONSE_WORLDS if args.wide else RESPONSE_WORLDS
-    arms = STOP_COHORT_ARMS if args.cohort else STOP_RESPONSE_ARMS
+    cohort = args.cohort or args.capacity
+    bank = read_bank(args.bank, args.bank_sha256) if args.capacity else ()
+    worlds = COHORT_WORLDS if cohort else WIDE_RESPONSE_WORLDS if args.wide else RESPONSE_WORLDS
+    arms = CAPACITY_ARMS if args.capacity else STOP_COHORT_ARMS if cohort else STOP_RESPONSE_ARMS
     runs = {}
     for seed in SEEDS:
         names = [f"{arm}-seed{seed}" for arm in arms]
         directories = [args.root / name / "pilot" for name in names]
-        verify_config(*directories, seed, worlds, cohort=args.cohort)
-        for name, directory in zip(names, directories, strict=True):
-            runs[name] = audit(directory, parent, warm, args.bank_sha256, warm_digest, cohort=args.cohort)
+        verify_config(*directories, seed, worlds, cohort=cohort, capacity=args.capacity)
+        for arm, name, directory in zip(arms, names, directories, strict=True):
+            trainable = OUTPUT_PARAMETERS | PENULTIMATE_PARAMETERS if arm == PENULTIMATE_ARM else OUTPUT_PARAMETERS
+            runs[name] = audit(directory, parent, warm, args.bank_sha256, warm_digest, cohort=cohort,
+                               trainable=trainable, bank=bank)
+            if args.capacity:
+                runs[name]["trainable"] = sorted(trainable)
         first = f"model_{SAVES[0]}.onnx"
-        if len({runs[name]["saves"][first]["onnx_sha256"] for name in names}) != 1:
+        if not args.capacity and len({runs[name]["saves"][first]["onnx_sha256"] for name in names}) != 1:
             raise ValueError(f"The matched first exports must be identical (seed {seed}).")
     report = {"unitree_revision": UNITREE_REV, "worlds": worlds, "parent_sha256": STOP_PARENT.sha256, "warm_sha256": warm_digest,
               "versions": {name: version(name) for name in ("mjlab", "mujoco", "mujoco-warp", "rsl-rl-lib", "torch")},
               "validation_sha256": digest(args.root / "validation.json"), "runs": runs}
-    if args.wide or args.cohort:
+    if args.wide or cohort:
         probes = {}
-        probe_worlds = COHORT_PROBE_WORLDS if args.cohort else worlds
+        probe_worlds = COHORT_PROBE_WORLDS if cohort else worlds
         for seed in SEEDS:
             path = args.root / f"probe-seed{seed}.json"
             probe = json.loads(path.read_bytes())
@@ -195,14 +239,14 @@ def main() -> None:
                 seed, probe_worlds, PROBE_TICKS, "cpu", STOP_PARENT.sha256, warm_digest,
             ):
                 raise ValueError(f"Coverage probe does not match the paired run: {path}.")
-            if args.cohort:
+            if cohort:
                 attempts = cohort_counts(probe["stop_response"])[0]
                 if (probe["cohort_protocol"] != COHORT_PROTOCOL or probe["packages"] != report["versions"]
                         or (attempts == 0).any() or attempts.sum() != probe["checked_cohort_switches"]):
                     raise ValueError(f"Incomplete phase-grid probe: {path}.")
             probes[str(seed)] = {"sha256": digest(path), "coverage": probe["stop_response"]}
         report["probes"] = probes
-    if args.cohort:
+    if cohort:
         report["cohort_protocol"] = COHORT_PROTOCOL
     with (args.root / "training-audit.json").open("x") as stream:
         stream.write(json.dumps(report, indent=2, allow_nan=False) + "\n")

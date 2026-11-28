@@ -2,7 +2,7 @@
 
 A simulation-only research project to teach a 29-actuator Unitree G1 to stand, recover from small pushes, and track planar velocity commands. Develop, debug, and eventually run policies on Apple Silicon with native MuJoCo. Train on NVIDIA Linux with Unitree RL MJLab, MuJoCo Warp, and RSL-RL PPO, subject to the [RunPod preflight](docs/runpod.md#preflight).
 
-The [accepted M5 policy](docs/standing.md#fast-forward-pilot-and-m5-acceptance) met the walking limits at +0.25, +0.50 and +0.75 m/s, stood quietly for 60 s, and passed all 20 original and 20 shifted-heading push trials. The best retained M6 saves keep those gates and pass eight of nine stops on both schedules. The [stop-margin CPU pair](docs/commands.md#stop-margin-cpu-result) did not meet the GPU go criteria. M6 remains open: one trained actor must pass all command gates, and Unitree stays a comparison benchmark. The [next step is to check low-speed stop coverage on CPU](docs/runpod.md#m6-next-cpu-gate).
+The [accepted M5 policy](docs/standing.md#fast-forward-pilot-and-m5-acceptance) met the walking limits at +0.25, +0.50 and +0.75 m/s, stood quietly for 60 s, and passed all 20 original and 20 shifted-heading push trials. One [M6 actor](docs/commands.md#forward-stops-and-restarts-pass) now preserves those gates and passes all 18 frozen forward stops and all 18 forward restarts. M6 remains open until the same actor passes the other command modes and held-out cross-mode evaluation. Unitree is a comparison benchmark only.
 
 ## Training progress
 

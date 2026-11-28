@@ -1,4 +1,4 @@
-"""Training-only output-layer trust region around our accepted M5 actor."""
+"""Training-only action trust regions for the retained G1 actor."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from rsl_rl.modules import EmpiricalNormalization
 from torch import nn
+from torch.nn import functional
 
 if TYPE_CHECKING:
     from rsl_rl.algorithms import PPO
@@ -18,6 +19,22 @@ if TYPE_CHECKING:
 ANCHOR_RMS_LIMIT = 0.0015
 ANCHOR_DAMPING = 32.0
 REGIMES = ("walking", "standing")
+OUTPUT_PARAMETERS = frozenset(("mlp.6.weight", "mlp.6.bias"))
+PENULTIMATE_PARAMETERS = frozenset(("mlp.4.weight", "mlp.4.bias"))
+
+
+def augmented(features: torch.Tensor) -> torch.Tensor:
+    return torch.cat((features, torch.ones_like(features[:, :1])), dim=1)
+
+
+def anchor_gram(features: torch.Tensor) -> torch.Tensor:
+    return features.T @ features / len(features)
+
+
+def anchor_damping(grams: list[torch.Tensor]) -> torch.Tensor:
+    mean = torch.stack(grams).mean(dim=0)
+    identity = torch.eye(len(mean), device=mean.device, dtype=mean.dtype)
+    return torch.linalg.solve(identity + ANCHOR_DAMPING * mean / mean.diag().mean(), identity).float()
 
 
 def read_bank(path: Path, expected_sha256: str) -> tuple[np.ndarray, ...]:
@@ -55,7 +72,7 @@ def warm_start(algorithm: PPO, path: Path, expected_sha256: str) -> None:
     if not isinstance(actor.obs_normalizer, EmpiricalNormalization):
         raise ValueError("Expected the M5 actor normalizer.")
     normalizer = actor.obs_normalizer
-    retained = {"mlp.6.weight", "mlp.6.bias"}
+    retained = OUTPUT_PARAMETERS
     unchanged = {graph.node[0].input[1]: normalizer._mean,
                  graph.node[1].input[1]: normalizer._std + normalizer.eps,
                  **{name: parameter for name, parameter in actor.named_parameters()
@@ -86,19 +103,15 @@ class WalkRetention:
         actor.requires_grad_(False)
         self.output.requires_grad_(True)
         actor.obs_normalizer.until = int(actor.obs_normalizer.count)
-        device = self.output.weight.device
         with torch.no_grad():
             self.parent = self.parameters().clone()
             hidden = nn.Sequential(*layers[:-1])
             grams = []
             for observations in bank:
-                features = hidden(actor.obs_normalizer(torch.from_numpy(observations).to(device))).double()
-                features = torch.cat((features, torch.ones_like(features[:, :1])), dim=1)
-                grams.append(features.T @ features / len(features))
+                features = hidden(actor.obs_normalizer(torch.from_numpy(observations).to(self.output.weight.device)))
+                grams.append(anchor_gram(augmented(features.double())))
             self.grams = torch.stack(grams).float()
-            mean = torch.stack(grams).mean(dim=0)
-            identity = torch.eye(len(mean), device=device, dtype=mean.dtype)
-            self.damping = torch.linalg.solve(identity + ANCHOR_DAMPING * mean / mean.diag().mean(), identity).float()
+            self.damping = anchor_damping(grams)
         self.before = self.parent
         self.pre_hook = algorithm.optimizer.register_step_pre_hook(self.before_step)
         self.post_hook = algorithm.optimizer.register_step_post_hook(self.after_step)
@@ -124,7 +137,70 @@ class WalkRetention:
 
     @torch.no_grad()
     def report(self) -> dict[str, float]:
-        values = self.action_rms(self.parameters() - self.parent).tolist()
+        return self.checked_report(self.action_rms(self.parameters() - self.parent))
+
+    @staticmethod
+    def checked_report(rms: torch.Tensor) -> dict[str, float]:
+        values = rms.tolist()
         if not all(0 <= value <= ANCHOR_RMS_LIMIT + 1e-6 for value in values):
             raise ValueError(f"Actor exceeded its action trust-region bound: {values}.")
         return dict(zip(REGIMES, values, strict=True))
+
+
+class PenultimateWalkRetention(WalkRetention):
+    @torch.no_grad()
+    def __init__(self, algorithm: PPO, bank: tuple[np.ndarray, ...]) -> None:
+        super().__init__(algorithm, bank)
+        actor = algorithm.actor
+        self.hidden = actor.mlp[4]
+        if (self.hidden.in_features, self.hidden.out_features) != (256, 128) or self.hidden.bias is None:
+            raise ValueError("Unexpected last hidden affine layer.")
+        self.hidden.requires_grad_(True)
+        self.hidden_parent = self.hidden_parameters()
+        prefix = nn.Sequential(*tuple(actor.mlp)[:4])
+        self.inputs = tuple(prefix(actor.obs_normalizer(torch.from_numpy(regime).to(self.output.weight.device)))
+                            for regime in bank)
+        self.hidden_damping = anchor_damping([anchor_gram(augmented(features.double())) for features in self.inputs])
+        self.reference = tuple(self.predict(features, self.hidden_parent, self.parent) for features in self.inputs)
+
+    def hidden_parameters(self) -> torch.Tensor:
+        return torch.cat((self.hidden.weight, self.hidden.bias[:, None]), dim=1)
+
+    @staticmethod
+    def predict(features: torch.Tensor, hidden: torch.Tensor, output: torch.Tensor) -> torch.Tensor:
+        activation = functional.elu(functional.linear(features, hidden[:, :-1], hidden[:, -1]))
+        return functional.linear(activation, output[:, :-1], output[:, -1])
+
+    def measured_rms(self, hidden: torch.Tensor, output: torch.Tensor) -> torch.Tensor:
+        return torch.stack([(self.predict(features, hidden, output) - reference).square().mean().sqrt()
+                            for features, reference in zip(self.inputs, self.reference, strict=True)])
+
+    @torch.no_grad()
+    def before_step(self, optimizer: torch.optim.Optimizer, args: tuple, kwargs: dict) -> None:
+        super().before_step(optimizer, args, kwargs)
+        self.hidden_before = self.hidden_parameters()
+
+    @torch.no_grad()
+    def after_step(self, optimizer: torch.optim.Optimizer, args: tuple, kwargs: dict) -> None:
+        output_delta = self.before - self.parent + (self.parameters() - self.before) @ self.damping
+        hidden_delta = (self.hidden_before - self.hidden_parent
+                        + (self.hidden_parameters() - self.hidden_before) @ self.hidden_damping)
+        scale = 1.0
+        for _ in range(12):
+            hidden = self.hidden_parent + scale * hidden_delta
+            output = self.parent + scale * output_delta
+            rms = float(self.measured_rms(hidden, output).max())
+            if not np.isfinite(rms):
+                raise ValueError("Nonfinite penultimate-layer action drift.")
+            if rms <= ANCHOR_RMS_LIMIT:
+                self.hidden.weight.copy_(hidden[:, :-1])
+                self.hidden.bias.copy_(hidden[:, -1])
+                self.output.weight.copy_(output[:, :-1])
+                self.output.bias.copy_(output[:, -1])
+                return
+            scale *= min(0.999, 0.999 * ANCHOR_RMS_LIMIT / rms)
+        raise ValueError("Could not project penultimate-layer update into the action trust region.")
+
+    @torch.no_grad()
+    def report(self) -> dict[str, float]:
+        return self.checked_report(self.measured_rms(self.hidden_parameters(), self.parameters()))
