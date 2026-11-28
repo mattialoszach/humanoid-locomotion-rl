@@ -16,7 +16,8 @@ from tensorboard.backend.event_processing.event_accumulator import EventAccumula
 from yaml.nodes import MappingNode, Node, ScalarNode
 
 from check_g1_stop_exposure import SINGLE_ACTOR_OPS
-from check_g1_walk_retention import CPU_UPDATES, RESPONSE_WORLDS
+from check_g1_stop_response import PROBE_TICKS
+from check_g1_walk_retention import CPU_UPDATES, RESPONSE_WORLDS, WIDE_RESPONSE_WORLDS
 from g1_stop_response import CELLS, COST_NAME, COUNTS, PHASE_BINS, SPEED_BINS
 from g1_walk_retention import ANCHOR_DAMPING, ANCHOR_RMS_LIMIT, REGIMES
 from train_g1_curriculum import (
@@ -44,7 +45,7 @@ def field(node: Node, key: str, *, pop: bool = False) -> Node:
     raise ValueError(f"Missing YAML field: {key}.")
 
 
-def verify_config(control: Path, treatment: Path, seed: int) -> None:
+def verify_config(control: Path, treatment: Path, seed: int, worlds: int) -> None:
     env, variant = (yaml.compose((path / "params/env.yaml").read_text()) for path in (control, treatment))
     added = field(field(variant, "rewards"), COST_NAME, pop=True)
     if yaml.serialize(added) != (
@@ -54,8 +55,8 @@ def verify_config(control: Path, treatment: Path, seed: int) -> None:
     scene = field(env, "scene")
     twist = field(field(env, "commands"), "twist")
     if any(node.value != expected for node, expected in (
-        (field(env, "seed"), str(seed)), (field(scene, "num_envs"), str(RESPONSE_WORLDS)),
-        (field(field(scene, "terrain"), "num_envs"), str(RESPONSE_WORLDS)),
+        (field(env, "seed"), str(seed)), (field(scene, "num_envs"), str(worlds)),
+        (field(field(scene, "terrain"), "num_envs"), str(worlds)),
         (field(twist, "moving_stop_probability"), "0.2"), (field(twist, "telemetry_protocol"), "stop-response-v1"),
     )):
         raise ValueError("CPU environment does not match the frozen pair.")
@@ -141,6 +142,7 @@ def main() -> None:
     parser.add_argument("parent", type=Path)
     parser.add_argument("--bank-sha256", required=True)
     parser.add_argument("--warm", nargs=2, metavar=("ONNX", "SHA256"), required=True)
+    parser.add_argument("--wide", action="store_true")
     args = parser.parse_args()
     torch.set_num_threads(1)
     parent = load_parent_state(args.parent, STOP_PARENT)
@@ -148,19 +150,31 @@ def main() -> None:
     if digest(warm_path) != warm_digest:
         raise ValueError("Warm-start checksum mismatch.")
     warm = actor_tensors(warm_path)
+    worlds = WIDE_RESPONSE_WORLDS if args.wide else RESPONSE_WORLDS
     runs = {}
     for seed in SEEDS:
         names = [f"{arm}-seed{seed}" for arm in STOP_RESPONSE_ARMS]
         directories = [args.root / name / "pilot" for name in names]
-        verify_config(*directories, seed)
+        verify_config(*directories, seed, worlds)
         for name, directory in zip(names, directories, strict=True):
             runs[name] = audit(directory, parent, warm, args.bank_sha256, warm_digest)
         first = f"model_{SAVES[0]}.onnx"
         if len({runs[name]["saves"][first]["onnx_sha256"] for name in names}) != 1:
             raise ValueError(f"The matched first exports must be identical (seed {seed}).")
-    report = {"unitree_revision": UNITREE_REV, "parent_sha256": STOP_PARENT.sha256, "warm_sha256": warm_digest,
+    report = {"unitree_revision": UNITREE_REV, "worlds": worlds, "parent_sha256": STOP_PARENT.sha256, "warm_sha256": warm_digest,
               "versions": {name: version(name) for name in ("mjlab", "mujoco", "mujoco-warp", "rsl-rl-lib", "torch")},
               "validation_sha256": digest(args.root / "validation.json"), "runs": runs}
+    if args.wide:
+        probes = {}
+        for seed in SEEDS:
+            path = args.root / f"probe-seed{seed}.json"
+            probe = json.loads(path.read_bytes())
+            if (probe["seed"], probe["worlds"], probe["ticks"], probe["device"], probe["parent_sha256"], probe["warm_sha256"]) != (
+                seed, worlds, PROBE_TICKS, "cpu", STOP_PARENT.sha256, warm_digest,
+            ):
+                raise ValueError(f"Coverage probe does not match the paired run: {path}.")
+            probes[str(seed)] = {"sha256": digest(path), "coverage": probe["stop_response"]}
+        report["probes"] = probes
     with (args.root / "training-audit.json").open("x") as stream:
         stream.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
     print(f"Verified {len(runs) * len(SAVES)} checkpoint/export pairs and exact paired runtime YAML differences.")

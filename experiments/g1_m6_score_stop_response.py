@@ -8,7 +8,7 @@ from pathlib import Path
 
 from g1_m6_retention import Export, reference_scores, score
 from g1_m6_stop_crossover import CrossoverRun, OFF_GRID, SHIFTED_SCHEDULE, SUITES, timing
-from g1_m6_stop_validation import ARMS, EXCLUDED_TICKS, SEEDS, decision, validation_bank
+from g1_m6_stop_validation import ARMS, EXCLUDED_TICKS, SEEDS, decision, validation_bank, wide_coverage
 from g1_m6_zero_twist import guard
 from humanoid_learning.native_policy import DEFAULT_BUNDLE, POLICY_DT, NativePolicyRun
 from humanoid_learning.official_policy import DEFAULT_POLICY, load_official_actor
@@ -96,17 +96,19 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--warm", nargs=2, metavar=("ONNX", "SHA256"), required=True)
     parser.add_argument("--workers", type=int, choices=(1, 2, 3, 4), default=4)
+    parser.add_argument("--wide", action="store_true")
     args = parser.parse_args()
     frozen = args.root / "validation.json"
     bank = json.loads(frozen.read_bytes())
     excluded = {round(switch / POLICY_DT) for suite in SUITES.values() for _, switch in suite}
-    if bank != validation_bank() or excluded != set(EXCLUDED_TICKS):
+    if bank != validation_bank(wide=args.wide) or excluded != set(EXCLUDED_TICKS):
         raise ValueError("Invalid frozen stop-response validation schedule.")
     validation = tuple((case["forward_mps"], case["switch_tick"] * POLICY_DT) for case in bank["cases"])
     audit = json.loads((args.root / "training-audit.json").read_bytes())
     warm_path, warm_digest = args.warm
     if (audit["validation_sha256"] != sha256(frozen.read_bytes()).hexdigest()
             or audit["warm_sha256"] != warm_digest
+            or audit.get("worlds", 32) != (192 if args.wide else 32)
             or set(audit["runs"]) != {f"{arm}-seed{seed}" for seed in SEEDS for arm in ARMS}):
         raise ValueError("The audited runs, validation schedule or warm start do not match.")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -119,10 +121,18 @@ def main() -> None:
         jobs = {name: pool.submit(score_run, args.root, args.output, name, validation, record["saves"])
                 for name, record in audit["runs"].items()}
         results = {name: job.result() for name, job in jobs.items()}
-    gate = decision(results, warm_scores["passes"])
-    write_json(args.output / "decision.json", {"protocol": "m6-stop-response-cpu-v1",
-               "validation_sha256": sha256(frozen.read_bytes()).hexdigest(),
-               "warm": warm_scores, "selected": results, **gate})
+    report = {"protocol": "m6-stop-response-cpu-v1", "validation_sha256": sha256(frozen.read_bytes()).hexdigest(),
+              "warm": warm_scores, "selected": results}
+    coverage_passed = True
+    if args.wide:
+        final = f"model_{SAVES[-1]}.onnx"
+        coverage = {name: record["saves"][final]["coverage"] for name, record in audit["runs"].items()}
+        probes = {str(seed): audit["probes"][str(seed)]["coverage"] for seed in SEEDS}
+        coverage_passed = all(map(wide_coverage, (*probes.values(), *coverage.values())))
+        report.update(protocol="m6-stop-response-cpu-wide-v1", probe_coverage=probes, final_coverage=coverage,
+                      coverage_passed=coverage_passed)
+    gate = decision(results, warm_scores["passes"], coverage_passed=coverage_passed)
+    write_json(args.output / "decision.json", {**report, **gate})
     print(json.dumps(gate, indent=2))
 
 

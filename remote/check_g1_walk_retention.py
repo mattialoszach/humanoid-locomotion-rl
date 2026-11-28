@@ -13,6 +13,7 @@ from train_g1_curriculum import (
 CPU_WORLDS = 8
 CPU_UPDATES = 36
 RESPONSE_WORLDS = 32
+WIDE_RESPONSE_WORLDS = 192
 
 
 def main() -> None:
@@ -25,12 +26,13 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--warm-start", nargs=2, metavar=("PATH", "SHA256"))
     parser.add_argument("--smoke", action="store_true", help="Run one CPU update in the stop-response arms.")
+    parser.add_argument("--wide", action="store_true", help="Use 192 worlds for stop-response coverage.")
     args = parser.parse_args()
     response = args.arm in STOP_RESPONSE_ARMS
     if response and (args.seed not in (42, 43) or not args.warm_start):
         parser.error("stop response requires seed 42 or 43 and the warm start")
-    if args.smoke and not response:
-        parser.error("--smoke is only for the stop-response arms")
+    if ((args.smoke or args.wide) and not response) or (args.smoke and args.wide):
+        parser.error("--smoke and --wide are exclusive stop-response options")
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     require_unitree_checkout()
 
@@ -46,7 +48,8 @@ def main() -> None:
     cfg = TrainConfig.from_task(TASK)
     configure(cfg, args.arm, f"cpu-retention-{args.arm}")
     cfg.agent.seed = cfg.env.seed = args.seed
-    cfg.env.scene.num_envs = 1 if args.smoke else RESPONSE_WORLDS if response else CPU_WORLDS
+    cfg.env.scene.num_envs = (1 if args.smoke else WIDE_RESPONSE_WORLDS if args.wide
+                              else RESPONSE_WORLDS if response else CPU_WORLDS)
     cfg.agent.max_iterations = 1 if args.smoke else CPU_UPDATES
     cfg.agent.save_interval = RETAINED_PILOT_SAVE_INTERVAL if response else 8
     parent_dir = args.output / STOP_PARENT.run

@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+from check_g1_walk_retention import WIDE_RESPONSE_WORLDS
 from train_g1_curriculum import SEED, STOP_PARENT, TASK, configure, load_parent_state, require_unitree_checkout
 
 if TYPE_CHECKING:
@@ -21,7 +22,7 @@ PROBE_WORLDS = 16
 PROBE_TICKS = 900
 
 
-def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, str]) -> dict:
+def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, str], worlds: int, seed: int) -> dict:
     import torch
     from mjlab.envs import ManagerBasedRlEnv
     from rsl_rl.models import MLPModel
@@ -29,11 +30,12 @@ def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, st
     from g1_stop_response import COST_NAME, StopResponseCommand
     from g1_walk_retention import warm_start
 
-    cfg.env.scene.num_envs = PROBE_WORLDS
+    cfg.env.scene.num_envs = worlds
+    cfg.env.seed = seed
     env = ManagerBasedRlEnv(cfg=cfg.env, device="cpu")
     try:
         with torch.inference_mode():
-            obs, _ = env.reset(seed=SEED)
+            obs, _ = env.reset(seed=seed)
             model = MLPModel(obs=obs, obs_groups=cfg.agent.obs_groups, obs_set="actor", output_dim=29,
                              hidden_dims=cfg.agent.actor.hidden_dims, activation=cfg.agent.actor.activation,
                              obs_normalization=cfg.agent.actor.obs_normalization,
@@ -61,7 +63,7 @@ def probe(cfg: TrainConfig, actor_state: dict[str, Tensor], warm: tuple[Path, st
             if push_probe_speed <= 0.12 or rate()[standing].item() != 0:
                 raise ValueError("Perturbed stand-from-reset must receive zero stop penalty.")
 
-            obs, _ = env.reset(seed=SEED)
+            obs, _ = env.reset(seed=seed)
             first_samples = nonzero = checked_moving = checked_stand = cleared_resamples = 0
             max_rate_error = 0.0
             reward_rate_speed = torch.empty(env.num_envs)
@@ -128,6 +130,8 @@ def main() -> None:
     parser.add_argument("warm", type=Path)
     parser.add_argument("warm_sha256")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--wide", action="store_true")
+    parser.add_argument("--seed", type=int, choices=(42, 43), default=SEED)
     args = parser.parse_args()
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     require_unitree_checkout()
@@ -143,8 +147,9 @@ def main() -> None:
     cfg = TrainConfig.from_task(TASK)
     configure(cfg, "stop-response-penalty", "m6-stop-response-probe")
     parent = load_parent_state(args.parent, STOP_PARENT)
-    results = probe(cfg, parent["actor_state_dict"], (args.warm, args.warm_sha256))
-    report = {"device": "cpu", "worlds": PROBE_WORLDS, "ticks": PROBE_TICKS, "seed": SEED,
+    worlds = WIDE_RESPONSE_WORLDS if args.wide else PROBE_WORLDS
+    results = probe(cfg, parent["actor_state_dict"], (args.warm, args.warm_sha256), worlds, args.seed)
+    report = {"device": "cpu", "worlds": worlds, "ticks": PROBE_TICKS, "seed": args.seed,
               "parent_sha256": STOP_PARENT.sha256, "warm_sha256": args.warm_sha256,
               "packages": {name: version(name) for name in ("mjlab", "mujoco", "mujoco-warp", "rsl-rl-lib", "torch")},
               **results}

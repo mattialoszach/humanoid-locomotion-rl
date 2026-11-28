@@ -1,24 +1,36 @@
 from collections import Counter
 import unittest
 
-from experiments.g1_m6_stop_validation import ARMS, EXCLUDED_TICKS, SEEDS, SPEED_BANDS, decision, validation_bank
+from experiments.g1_m6_stop_validation import ARMS, EXCLUDED_TICKS, SEEDS, SPEED_BANDS, decision, validation_bank, wide_coverage
 
 
 class StopResponseProtocolTests(unittest.TestCase):
     def test_validation_is_deterministic_off_grid_and_stratified(self) -> None:
-        bank = validation_bank()
-        self.assertEqual(bank, validation_bank())
-        ticks, counts = set(), Counter()
-        for case in bank["cases"]:
-            tick, phase, band = case["switch_tick"], case["phase_bin"], case["speed_band"]
-            self.assertNotIn(tick, ticks | set(EXCLUDED_TICKS))
-            self.assertEqual(tick % 30 // 10, phase)
-            self.assertTrue(160 <= tick <= 340)
-            low, high = SPEED_BANDS[band]
-            self.assertTrue(low <= case["forward_mps"] < high)
-            ticks.add(tick)
-            counts[phase, band] += 1
-        self.assertEqual(counts, Counter({(phase, band): 3 for phase in range(3) for band in range(3)}))
+        ticks = set(EXCLUDED_TICKS)
+        for wide in (False, True):
+            bank = validation_bank(wide=wide)
+            self.assertEqual(bank, validation_bank(wide=wide))
+            counts = Counter()
+            for case in bank["cases"]:
+                tick, phase, band = case["switch_tick"], case["phase_bin"], case["speed_band"]
+                self.assertNotIn(tick, ticks)
+                self.assertEqual(tick % 30 // 10, phase)
+                self.assertTrue(160 <= tick <= 340)
+                low, high = SPEED_BANDS[band]
+                self.assertTrue(low <= case["forward_mps"] < high)
+                ticks.add(tick)
+                counts[phase, band] += 1
+            self.assertEqual(counts, Counter({(phase, band): 3 for phase in range(3) for band in range(3)}))
+
+    def test_wide_probe_requires_all_cells_and_long_holds_at_low_speed(self) -> None:
+        coverage = {"completed_2s": [3] * 9, "completed_4s": [1, 1, 1, 0, 0, 0, 0, 0, 0]}
+        self.assertTrue(wide_coverage(coverage))
+        coverage["completed_2s"][-1] = 0
+        self.assertFalse(wide_coverage(coverage))
+        coverage["completed_2s"][-1] = 1
+        coverage["completed_4s"][2] = 0
+        self.assertFalse(wide_coverage(coverage))
+        self.assertFalse(decision(self.pair(), 14, coverage_passed=False)["cpu_evidence_supports_gpu"])
 
     def pair(self) -> dict:
         return {f"{arm}-seed{seed}": {"nominal_passes": 8, "shifted_passes": 8, "all_walk_stand_push_gates": True,
