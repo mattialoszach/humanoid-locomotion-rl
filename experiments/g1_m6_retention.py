@@ -28,6 +28,7 @@ ANCHORS = (0.1, 1.0, 10.0, 100.0)
 RIDGE = 1e-5
 INPUTS = 98
 TOPOLOGY = ("Sub", "Div", "Gemm", "Elu", "Gemm", "Elu", "Gemm", "Elu", "Gemm")
+HIDDEN_WIDTHS = {"baseline": (512, 256, 128), "wide": (640, 320, 192), "extra": (896, 448, 256)}
 SCHEDULE = tuple((speed, switch) for speed in FORWARD_COMMANDS_MPS for switch in SWITCH_TIMES_S)
 SHIFTED_SCHEDULE = tuple((speed, switch) for speed in GUARD_STOP_MPS for switch in GUARD_SWITCH_S)
 
@@ -44,7 +45,7 @@ class Trace(NativePolicyRun):
 
 
 class Export:
-    def __init__(self, path: Path, digest: str, reference: InferenceSession) -> None:
+    def __init__(self, path: Path, digest: str, reference: InferenceSession, *, allow_expanded: bool = False) -> None:
         self.actor = load_compatible_actor(path, digest, reference)
         self.model = onnx.load(path, load_external_data=False)
         self.digest = digest
@@ -53,9 +54,12 @@ class Export:
         self.tensors = {tensor.name: numpy_helper.to_array(tensor) for tensor in self.model.graph.initializer}
         self.normalizer = tuple(node.input[1] for node in self.model.graph.node[:2])
         self.layers = tuple(tuple(node.input[1:]) for node in self.model.graph.node if node.op_type == "Gemm")
+        widths = HIDDEN_WIDTHS.values() if allow_expanded else (HIDDEN_WIDTHS["baseline"],)
+        shapes = tuple(self.tensors[weight].shape for weight, _ in self.layers)
+        expected_shapes = [tuple(zip((*width, 29), (INPUTS, *width), strict=True)) for width in widths]
         if (tuple(self.tensors[name].shape for name in self.normalizer) != ((1, INPUTS),) * 2
-                or tuple(self.tensors[weight].shape for weight, _ in self.layers)
-                != ((512, INPUTS), (256, 512), (128, 256), (29, 128))):
+                or shapes not in expected_shapes
+                or any(self.tensors[bias].shape != shape[:1] for (_, bias), shape in zip(self.layers, shapes, strict=True))):
             raise ValueError("Unexpected normalizer or actor dimensions.")
         if (not all(tensor.dtype == np.float32 and np.isfinite(tensor).all() for tensor in self.tensors.values())
                 or not np.all(self.tensors[self.normalizer[1]] > 0)):
