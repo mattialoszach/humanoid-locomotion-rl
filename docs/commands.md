@@ -331,15 +331,34 @@ Independent traces add forward stops and restarts from the parent and learner st
 
 ### Reverse passes without losing forward
 
-The [corrected CPU fit](../artifacts/g1-training/m6-unified-distillation-v1/corrected-early/training.json) adds 36/36 successful fresh exact-speed reverse traces and 31/36 successful braking traces starting from the learner's own approach. `corrected-early/model_3780` is the first single export to pass all earlier walking, standing and push gates, **18/18 forward stops**, **18/18 forward restarts** and **3/3 reverse stops**. Reverse settles in 1.32, 0.66 and 1.36 s with active RMSE 0.123–0.125 m/s. The [full native report](../artifacts/g1-training/m6-unified-distillation-v1/corrected-scores.json) and [isolated reverse repeat](../artifacts/g1-training/m6-unified-distillation-v1/reverse-3780-repeat.json) agree. Its lateral score is only **1/6**: all three negative trials miss tracking, and two positive trials miss tracking (one also fails quiet). It is a reverse-qualified parent, not a unified policy. Frozen turning and cross-mode have not been scored.
+The [corrected CPU fit](../artifacts/g1-training/m6-unified-distillation-v1/corrected-early/training.json) adds 36/36 successful fresh exact-speed reverse traces and 31/36 successful braking traces starting from the learner's own approach. `corrected-early/model_3780` is the first single export to pass all earlier walking, standing and push gates, **18/18 forward stops**, **18/18 forward restarts** and **3/3 reverse stops**. Reverse settles in 1.32, 0.66 and 1.36 s with active RMSE 0.123–0.125 m/s. The [full native report](../artifacts/g1-training/m6-unified-distillation-v1/corrected-scores.json) and [isolated reverse repeat](../artifacts/g1-training/m6-unified-distillation-v1/reverse-3780-repeat.json) agree. Its lateral score is only **1/6**: all three negative trials miss tracking, and two positive trials miss tracking (one also fails quiet). Frozen turning and cross-mode were not scored for this checkpoint.
 
 ONNX SHA-256 `57c7381b48bca309d6e3c5cfc4ca980436ec50dcb7689d4ebfc25de10566d313`; supervised checkpoint SHA-256 `fbdc65471fbdddbd793289438c2e8bef5b46127817e4df47f9979e37fbc81799`. Max checkpoint/ONNX action difference was `1.55e-6` on the sampled native observations.
 
 The [16 s comparison](../artifacts/g1-training/m6-unified-distillation-v1/matched-reverse-10.80.mp4) ([provenance](../artifacts/g1-training/m6-unified-distillation-v1/matched-reverse-10.80.json)) uses the matched −0.25 m/s command with the 10.80 s switch. It shows the forward parent, qualifying `model_3780`, final `model_4200`, and Unitree on the same scene. The faster final save in this clip still missed one shifted forward stop and was not promoted.
 
-### Plan for the remaining M6 commands
+### Lateral passes with reverse and forward retained
 
-1. **Preserve isolated-command gates as each new mode is added.** Keep the reverse-qualified parent. Require 3/3 reverse stops and all earlier forward, standing and push gates in the same export. Pass lateral and then turning with the unchanged isolated-axis protocol.
-2. **Accept one command-conditioned actor after cross-mode regression.** One set of learned weights and one normalizer handle all commands. Multiple actors in one export do not qualify. Require all previous gates and the new transitions, then the [100 held-out V1 episodes](architecture.md#v1-definition-of-done) with the original survival and tracking requirements. Unitree supplies no training targets or candidate actions.
+The [lateral transfer](runpod.md#m6-lateral-retention-on-cpu) queries each signed lateral teacher on learner-visited observations and adds forward retention coverage around +0.375 and +0.625 m/s. Five saves out of 24 pass every earlier gate and **6/6 lateral stops**. `lateral-dagger-retained/model_5400` also passes all three negative turns. All three positive turn trials settle and stay quiet, but active yaw RMSE is 0.203–0.204 rad/s, over the unchanged 0.20 limit. It is a lateral-qualified parent, not a unified policy.
+
+The [full native report](../artifacts/g1-training/m6-unified-distillation-v1/lateral-dagger-scores.json) and [isolated lateral repeat](../artifacts/g1-training/m6-unified-distillation-v1/lateral-5400-repeat.json) agree. The [16 s lateral comparison](../artifacts/g1-training/m6-unified-distillation-v1/matched-lateral-negative-10.80.mp4) ([provenance](../artifacts/g1-training/m6-unified-distillation-v1/matched-lateral-negative-10.80.json)) matches the −0.25 m/s command and 10.80 s switch across the reverse parent, the lateral save and Unitree.
+
+### Unified policy passes the frozen M6 gate
+
+**Accepted on November 28, 2026.** The [acceptance manifest](../experiments/g1_m6_acceptance.json) pins the one accepted artifact, `turn-feedback-retained/gain_+1.900.onnx`. A [CPU fit on independent turn episodes](runpod.md#m6-turn-feedback-on-cpu) adds continuous rate feedback from the existing gyro channel to the first affine layer of the lateral-qualified actor. It uses the same normalizer and one action head; there is no mode dispatch or second actor. No Unitree actions supplied training targets.
+
+The [isolated report](../artifacts/g1-training/m6-unified-distillation-v1/turn-feedback-scores.json) confirms the same actor passes M4 walking, both extra forward speeds, 60 s standing, 20/20 pushes on each heading set, 18/18 forward stops, 18/18 forward restarts, 3/3 reverse, 6/6 lateral and 6/6 turning. Isolated turn RMSE is 0.140–0.154 rad/s, with settlement in 0.50–1.78 s. The previously missed positive turns now pass without changing the threshold.
+
+The unchanged [100 held-out episodes](../artifacts/g1-training/m6-unified-distillation-v1/cross-mode-1900.json) returned **100/100 survival**, with every mode completing all 20 trials and ending quietly. A second run produced a byte-identical report:
+
+| Mode | Passed | Pooled active RMSE | Limit |
+| --- | ---: | ---: | ---: |
+| Stand | 20/20 | — | — |
+| Forward | 20/20 | 0.0362 m/s | 0.15 m/s |
+| Reverse | 20/20 | 0.1216 m/s | 0.15 m/s |
+| Lateral | 20/20 | 0.1382 m/s | 0.15 m/s |
+| Turn | 20/20 | 0.1476 rad/s | 0.20 rad/s |
+
+The [matched 16 s turn replay](../artifacts/g1-training/m6-unified-distillation-v1/matched-turn-positive-10.80.mp4) ([provenance](../artifacts/g1-training/m6-unified-distillation-v1/matched-turn-positive-10.80.json)) compares the parent, accepted actor and Unitree under +0.50 rad/s until the common 10.80 s switch. Acceptance rests on the scored metrics. This completes M6 only; terrain/physical integration are out of scope, and M7 robustness and M8 usability are separate.
 
 **Frozen cross-mode protocol.** `m6-v1-cross-mode-v1` fixes 20 episodes per mode with seeded reset headings, balanced lateral and turn signs, and moving-to-zero switches at 11.60–14.90 s (disjoint from the isolated-axis and reverse-bank ticks). It keeps the 10 s active window and requires a quiet final 2 s with no fall. Report all 100 episodes, including failures, at least 90% survival overall, pooled active RMSE by mode, and at least 18/20 complete quiet and tracking passes per mode. The [100-case bank](../artifacts/g1-training/m6-reverse-braking-v1/v1-cross-mode.json) was frozen before scoring new candidates (SHA-256 `0e2087be94f48e6b5da4805962917149c7540108ce40862204f048d03128b464`). Use `uv run --locked --extra policy python experiments/g1_m6_cross_mode.py BANK --candidate ONNX SHA256 --output REPORT` only after the same export passes the isolated gates. `--freeze` regenerates the bank without a candidate.

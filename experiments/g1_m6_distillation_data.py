@@ -46,6 +46,7 @@ class Collection:
     count: int
     successful_only: bool
     long_forward: bool
+    intermediate_forward: bool
     handoff: tuple[Path, str, int] | None
     brake: tuple[Path, str] | None
     segment: str
@@ -53,15 +54,20 @@ class Collection:
     exact: bool
 
 
-def schedule(mode: Mode, seed: int, count: int, *, long_forward: bool = False, exact: bool = False) -> tuple[Case, ...]:
+def schedule(mode: Mode, seed: int, count: int, *, long_forward: bool = False, intermediate_forward: bool = False,
+             exact: bool = False) -> tuple[Case, ...]:
     if count <= 0 or count > 60 or count % 6:
         raise ValueError("Use a positive multiple of six cases per mode, at most 60.")
     rng = np.random.default_rng(np.random.SeedSequence([seed, MODES.index(mode)]))
     values = np.empty(count)
     if mode == "forward":
-        anchors = np.array([0.25, 0.50, 0.75, 0.30, 0.45, 0.70])
+        anchors = (0.375, 0.625, 0.345, 0.59, 0.405, 0.66) if intermediate_forward else (0.25, 0.50, 0.75, 0.30, 0.45, 0.70)
         values[:] = np.resize(anchors, count)
-        values[6::2] += rng.uniform(-0.035, 0.035, size=len(values[6::2]))
+        if intermediate_forward:
+            varied = np.arange(count) % len(anchors) >= 2
+            values[varied] += rng.uniform(-0.018, 0.018, size=varied.sum())
+        else:
+            values[6::2] += rng.uniform(-0.035, 0.035, size=len(values[6::2]))
         if long_forward:
             values[:] = rng.uniform(0.46, 0.54, size=count)
             values[::2] = 0.50
@@ -124,8 +130,9 @@ def rollout(run: Trace, case: Case, handoff: tuple[InferenceSession, int] | None
     mode = case.episode.mode
     height = float(run.data.qpos[2])
     source = run.actor
+    switch_step = switch * DECIMATION if switch is not None else None
     while not run.finished() and height >= FALL_HEIGHT_M:
-        if switch is not None and run.substep == switch * DECIMATION:
+        if switch_step is not None and run.substep == switch_step:
             run.stop_walking()
             if brake is not None:
                 run.actor = brake
@@ -190,7 +197,8 @@ def collect(task: Collection) -> tuple[dict, dict]:
     run = Trace(behavior.actor)
     rows: defaultdict[str, list[NDArray[np.float32]]] = defaultdict(list)
     records = []
-    for case in schedule(task.mode, task.seed, task.count, long_forward=task.long_forward, exact=task.exact):
+    for case in schedule(task.mode, task.seed, task.count, long_forward=task.long_forward,
+                         intermediate_forward=task.intermediate_forward, exact=task.exact):
         if task.sign is not None and sum(case.episode.command) * task.sign <= 0:
             continue
         record = rollout(run, case, handoff, brake)
@@ -198,6 +206,8 @@ def collect(task: Collection) -> tuple[dict, dict]:
         if task.successful_only and not record["passed"]:
             continue
         inputs = np.stack(run.observations)
+        if behavior is not teacher and not rows:
+            teacher.verify_outputs(inputs)
         actions = np.stack(run.actions) if behavior is teacher else teacher.outputs(inputs)
         for group, span in groups(case, len(inputs)).items():
             stopped = group.endswith(("_stopping", "_settling"))
@@ -218,7 +228,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--cases", type=int, default=24)
     parser.add_argument("--successful-only", action="store_true")
-    parser.add_argument("--long-forward", action="store_true")
+    forward = parser.add_mutually_exclusive_group()
+    forward.add_argument("--long-forward", action="store_true")
+    forward.add_argument("--intermediate-forward", action="store_true")
     parser.add_argument("--handoff", nargs=3, metavar=("ONNX", "SHA256", "TICKS_AFTER_STOP"))
     parser.add_argument("--brake", nargs=2, metavar=("ONNX", "SHA256"))
     parser.add_argument("--segment", choices=("all", "move", "stop"), default="all")
@@ -238,8 +250,11 @@ def main() -> None:
         raise ValueError("An offline brake teacher requires successful-only non-forward traces and actual actions.")
     if (args.sign is not None or args.exact) and any(mode not in ("reverse", "lateral", "turn") for mode in args.modes):
         raise ValueError("A sign filter or exact target is only defined for the non-forward training modes.")
+    if (args.long_forward or args.intermediate_forward) and "forward" not in args.modes:
+        raise ValueError("Forward training options require the forward mode.")
     tasks = [Collection(mode, (Path(path), digest), (Path(teacher), teacher_hash), args.seed, args.cases,
-                        args.successful_only, args.long_forward, handoff, brake, args.segment, args.sign, args.exact)
+                        args.successful_only, args.long_forward, args.intermediate_forward, handoff, brake, args.segment,
+                        args.sign, args.exact)
              for mode in dict.fromkeys(args.modes)]
     with ProcessPoolExecutor(len(tasks)) as pool:
         results = list(pool.map(collect, tasks))
@@ -249,7 +264,8 @@ def main() -> None:
     with args.output.open("xb") as stream:
         np.savez_compressed(stream, **domains)
     metadata = dict(protocol=PROTOCOL, seed=args.seed, behavior=args.actor, teacher=[teacher, teacher_hash],
-                    successful_only=args.successful_only, long_forward=args.long_forward, offline_handoff=args.handoff,
+                    successful_only=args.successful_only, long_forward=args.long_forward,
+                    intermediate_forward=args.intermediate_forward, offline_handoff=args.handoff,
                     offline_brake=args.brake, segment=args.segment, sign=args.sign, exact=args.exact,
                     bank_sha256=sha256(args.output.read_bytes()).hexdigest(),
                     rows={key: len(values) for key, values in domains.items()}, modes=[item for item, _ in results])

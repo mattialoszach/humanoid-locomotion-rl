@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "milestone": "6: Unified commands",
+  "accepted_on": "2026-11-28",
+  "scope": "Nominal flat-ground native MuJoCo CPU simulation",
+  "policy": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/turn-feedback-retained/gain_+1.900.onnx",
+    "sha256": "ac239f852d9d475ce425ea08fa0a2fceb0b9341b98bd38cb7c13055f60c6e1f3"
+  },
+  "checkpoint": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/turn-feedback-retained/gain_+1.900.pt",
+    "sha256": "13966cf741f7a125137f7c1a2406ddd63e4292511f900468492c0882d9d9b189",
+    "kind": "weights-only CPU checkpoint"
+  },
+  "parent": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/lateral-dagger-retained/model_5400.onnx",
+    "sha256": "1d80e0ebe8b99fb537046f8277be1ee0db8a870e4e2f71f2d7f024853d1a952f"
+  },
+  "scene_manifest": {
+    "path": "artifacts/g1-reference/nominal-v1/manifest.json",
+    "sha256": "9bb010ac49c51f4e4c6d335d1e5d4f2c733d7cea4a50ade3b804f0c746c517e0"
+  },
+  "unitree_revision": "1425b15f73bd4095f0df53709d7c389c3eb9e790",
+  "fit": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/turn-feedback-retained/training.json",
+    "sha256": "8497b40f5f288247d1c28476bea9e534eb6293468f997d54dc6b225272fb7d08"
+  },
+  "action_parity": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/turn-feedback-package.json",
+    "sha256": "193c6d76a5a29726b67390fed6648c0711695d177bd1566a80e80a994d763092"
+  },
+  "isolated_gates": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/turn-feedback-scores.json",
+    "sha256": "20af5b6f7b27685f0c4f8a8f9a7653aff9ce5d6c40a6969e9fd42a04f1027d7f"
+  },
+  "cross_mode_bank": {
+    "path": "artifacts/g1-training/m6-reverse-braking-v1/v1-cross-mode.json",
+    "sha256": "0e2087be94f48e6b5da4805962917149c7540108ce40862204f048d03128b464"
+  },
+  "cross_mode_gates": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/cross-mode-1900.json",
+    "sha256": "3034fb48059f238f4aeea8294137947f9d64990560072e4cbc3f6beb34bf42d3"
+  },
+  "native_smoke": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/accepted-native-smoke.json",
+    "sha256": "17cfb4f202c267d0a8a30f29c55013de6620bc8e0c2e219f1d69703c7d4f58f6"
+  },
+  "matched_replay": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/matched-turn-positive-10.80.mp4",
+    "sha256": "dc9fb38722e009d12df86ccf587ffac9b3e3fae6759ea8e08b1717032ed63b1e"
+  },
+  "replay_provenance": {
+    "path": "artifacts/g1-training/m6-unified-distillation-v1/matched-turn-positive-10.80.json",
+    "sha256": "097a17fd07430cde2ba7621de1f42e714d972d9abcdab9ae2d70b3cd3e078010"
+  }
+}
