@@ -12,7 +12,9 @@ from sys import stderr
 
 from .demo import PUSH_STEPS, DemoRun, Telemetry, Twist, command_twist, open_demo
 from .demo_bundle import DEFAULT_ACCEPTANCE, build_demo_bundle
-from .native_policy import DECIMATION, DEFAULT_BUNDLE, MAX_STAND_SECONDS, PHYSICS_DT, POLICY_DT, REFERENCE_SECONDS
+from .native_policy import (
+    DECIMATION, DEFAULT_BUNDLE, MAX_STAND_SECONDS, PHYSICS_DT, POLICY_DT, REFERENCE_SECONDS, STAND_COMMAND,
+)
 from .official_policy import DEFAULT_POLICY
 
 
@@ -86,18 +88,38 @@ def terminal_telemetry(run: DemoRun) -> Callable[[bool], None]:
     return emit
 
 
+def launch_demo_viewer(run: DemoRun) -> None:
+    from glfw import KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP
+
+    from .viewer import launch_viewer
+
+    commands: dict[int, Twist] = {
+        KEY_UP: (0.50, 0.0, 0.0), KEY_DOWN: (-0.25, 0.0, 0.0),
+        KEY_LEFT: (0.0, 0.25, 0.0), KEY_RIGHT: (0.0, -0.25, 0.0),
+        ord("-"): (0.0, 0.0, 0.50), ord("="): (0.0, 0.0, -0.50), KEY_ENTER: STAND_COMMAND,
+    }
+
+    def handle_key(key: int) -> None:
+        if run.finished():
+            return
+        if key in commands:
+            run.queue_command(commands[key])
+        elif key == ord("9"):
+            run.queue_push()
+
+    print("Click the 3D view: Space run/pause | 6 reset | Enter stand | "
+          "arrow keys move | -/= turn left/right | 9 +X push", file=stderr, flush=True)
+    launch_viewer(run, partial(run.begin, run.duration_s), run.step, finished=run.finished,
+                  on_key=handle_key, on_frame=terminal_telemetry(run))
+
+
 def run_demo(args: Namespace, parser: ArgumentParser) -> int:
     if args.viewer and (args.csv or args.command_at or args.push_at):
         parser.error("--csv, --command-at and --push-at are for headless playback; use the viewer keys interactively.")
     commands, pushes = parse_schedule(args)
     run, provenance = open_demo(args.bundle, args.bundle_sha256, seconds=args.seconds)
     if args.viewer:
-        from .viewer import launch_viewer
-
-        print("Space pause/run | R reset | 0 stand | W/S forward/reverse | A/D left/right | Q/E turn | P +X push",
-              file=stderr, flush=True)
-        launch_viewer(run, partial(run.begin, args.seconds), run.step, finished=run.finished,
-                      on_key=run.handle_key, on_frame=terminal_telemetry(run))
+        launch_demo_viewer(run)
         print(json.dumps({**provenance, "playback": run.report()}, indent=2, allow_nan=False))
         return 0
     if args.csv is not None and args.video is not None and args.csv.resolve() == args.video.resolve():

@@ -56,7 +56,7 @@ def launch_viewer(
                         paused = not paused or (finished is not None and finished())
                         accumulator = 0.0
                         elapsed = 0.0
-                    elif key == ord("R"):
+                    elif key == ord("6"):
                         reset()
                         paused = True
                         accumulator = 0.0

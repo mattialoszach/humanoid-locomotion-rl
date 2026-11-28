@@ -25,14 +25,14 @@ uv run --offline --locked --extra policy mjpython -m humanoid_learning policy-de
 
 | Key | Action |
 | --- | --- |
-| **Space** / **R** | Run/pause or reset to the pinned standing start. Reset also clears pending inputs, previous action and the episode clock. |
-| **0** | Command zero twist without resetting. |
-| **W** / **S** | Forward +0.50 / reverse −0.25 m/s. |
-| **A** / **D** | Left +0.25 / right −0.25 m/s. |
-| **Q** / **E** | Yaw +0.50 / −0.50 rad/s. |
-| **P** | Queue a 30 N world +X pelvis CoM push for exactly 0.10 s; no stacked pushes. |
+| **Space** / **6** | Run/pause or reset to the pinned standing start. Reset also clears pending inputs, previous action and the episode clock. |
+| **Enter** / **Return** | Command zero twist without resetting. |
+| **↑** / **↓** | Forward +0.50 / reverse −0.25 m/s. |
+| **←** / **→** | Sidestep left +0.25 / right −0.25 m/s. |
+| `-` / `=` | Turn left +0.50 / right −0.50 rad/s. |
+| **9** | Queue a 30 N world +X pelvis CoM push for exactly 0.10 s; no stacked pushes. |
 
-Focus the viewer for keys. Live command, measured velocity, height, push and pause state print to the launching terminal. Input changes take effect at the next 50 Hz policy tick; physics and phase clocks never restart on a command change. The viewer pauses at the requested duration or at the 70° tilt/0.50 m height fall limit. If macOS prompts to restore a previous MuJoCo window after a crash, dismiss the restore prompt before retrying.
+Click the 3D view before driving. In the pinned passive viewer these controls avoid MuJoCo's rendering and geom-group shortcuts; the old letter keys and `0` control MuJoCo only. Live command, measured velocity, height, push and pause state print to the launching terminal. Direction commands stay active until replaced or until you press Enter. Input changes take effect at the next 50 Hz policy tick; physics and phase clocks never restart on a command change. The viewer pauses at the requested duration or at the 70° tilt/0.50 m height fall limit. If macOS prompts to restore a previous MuJoCo window after a crash, dismiss the restore prompt before retrying.
 
 For programmatic playback, schedule one-axis twists and pushes at 20 ms boundaries from zero. A command stays active until replaced; use three zeros to stop. Supported input bounds are forward −0.25 to +0.75 m/s, lateral ±0.25 m/s, and yaw ±0.50 rad/s. These are input bounds, not tracking guarantees. Push heading is in degrees counterclockwise from world +X.
 
@@ -48,6 +48,8 @@ JSON includes bundle and actor digests, reference parity, event schedule, fall o
 ## Acceptance and limits
 
 **November 28, 2026 (Apple M5 Pro, macOS ARM64).** The wheel installed in a clean environment from the offline cache. Its demo ran with network denied and working directory outside the checkout: the [20 s script](../artifacts/g1-demo/final-playback.json) completed with 1,000 actor calls, one push, 4.18° peak tilt and 0.779 m minimum pelvis height; CSV matched the source checkout byte-for-byte. A separate [60 s standing trial](../artifacts/g1-demo/final-stand.json) completed with 3,000 calls. Inference p95 was about 0.027 ms and 0.034 ms respectively, including checked ONNX calls but excluding observation assembly, physics and rendering. The 100-case M6 gate rerun with the packed actor reproduced the accepted report byte-for-byte. `mjpython` opened the actual native viewer and exercised walk, push, stand and reset through its queued key handler.
+
+**Viewer controls follow-up.** The hypothesis was that remapping input would leave scene settings unchanged without affecting playback. A [native macOS key-event smoke](../artifacts/g1-demo/native-controls-smoke.json) verified every new binding with the passive viewer's panels closed: render flags, visibility groups and camera mode stayed unchanged. As a positive check, `W` toggled wireframe and `0` toggled geom group 0 without queuing a robot command. The 20 s headless script still produced byte-identical CSV. This tests key routing, not recovery from arbitrary interactive transitions or edits in the MuJoCo panels.
 
 The [20 s scripted replay](../artifacts/g1-demo/stand-push-walk-stop.mp4) uses the exact [M6 checkpoint](../experiments/g1_m6_acceptance.json) and script above with `--video`; rendering did not change any CSV sample. SHA-256: `10a792a48e34742c8e9cdd51f34d2325b7ac2792dc81853e4a52a3a09b9fd714`. This demo is not a new acceptance suite for arbitrary command transitions. Keep the [frozen nominal scores](commands.md#unified-policy-passes-the-frozen-m6-gate) and [stress results](robustness.md#results) separate from interactive observations.
 

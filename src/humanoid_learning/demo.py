@@ -21,11 +21,6 @@ COMMAND_BOUNDS = ((-0.25, 0.75), (-0.25, 0.25), (-0.50, 0.50))
 PUSH_STEPS = round(PUSH_DURATION_S / PHYSICS_DT)
 P95_LIMIT_MS = 20.0
 FORCE_TOL_NM = 1e-6
-KEY_COMMANDS: dict[int, Twist] = {
-    ord("W"): (0.50, 0.0, 0.0), ord("S"): (-0.25, 0.0, 0.0),
-    ord("A"): (0.0, 0.25, 0.0), ord("D"): (0.0, -0.25, 0.0),
-    ord("Q"): (0.0, 0.0, 0.50), ord("E"): (0.0, 0.0, -0.50), ord("0"): STAND_COMMAND,
-}
 
 
 def command_twist(values: Sequence[float]) -> Twist:
@@ -139,14 +134,6 @@ class DemoRun(NativePolicyRun):
                 "inference_ms": {"p50": p50, "p95": p95, "limit_p95": P95_LIMIT_MS},
                 "passed": self.stop_reason == "duration_reached" and p95 is not None and p95 < P95_LIMIT_MS,
                 "final": self.telemetry()._asdict()}
-
-    def handle_key(self, key: int) -> None:
-        if self.finished():
-            return
-        if key in KEY_COMMANDS:
-            self.queue_command(KEY_COMMANDS[key])
-        elif key == ord("P"):
-            self.queue_push()
 
 
 def open_demo(bundle: Path, expected_sha256: str, *, seconds: int = 20) -> tuple[DemoRun, dict[str, object]]:

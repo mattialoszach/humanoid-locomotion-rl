@@ -1,17 +1,23 @@
 from argparse import Namespace
+from collections.abc import Callable
+from contextlib import nullcontext
+from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from glfw import KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP
+from mujoco import MjvCamera
 import numpy as np
 
 from humanoid_learning.demo import DemoRun, PUSH_STEPS, command_twist
 from humanoid_learning.demo_bundle import (
     ACTOR_NAME, DEMO_MANIFEST, OFFICIAL_NAME, REFERENCE_DIR, build_demo_bundle, sha256_file, verify_demo_bundle,
 )
-from humanoid_learning.demo_cli import event_step, parse_schedule
+from humanoid_learning.demo_cli import event_step, launch_demo_viewer, parse_schedule
 from humanoid_learning.native_policy import DECIMATION, DEFAULT_BUNDLE, PHYSICS_DT, STAND_COMMAND
 from humanoid_learning.official_policy import UNITREE_REVISION
 
@@ -74,6 +80,65 @@ class SchedulingTests(unittest.TestCase):
         commands, pushes = parse_schedule(args)
         self.assertEqual(commands, {0: (0.5, 0.0, 0.0)})
         self.assertEqual(pushes, {200: 90, 220: 0})
+
+
+class ViewerControlsTests(unittest.TestCase):
+    def test_demo_keys_queue_only_the_intended_policy_input(self) -> None:
+        run = Mock(spec=DemoRun)
+        run.duration_s = 20
+        run.finished.return_value = False
+        with (patch("humanoid_learning.viewer.launch_viewer") as launch,
+              patch("humanoid_learning.demo_cli.stderr", StringIO())):
+            launch_demo_viewer(run)
+        on_key = launch.call_args.kwargs["on_key"]
+        for key, twist in (
+            (KEY_UP, (0.5, 0.0, 0.0)), (KEY_DOWN, (-0.25, 0.0, 0.0)),
+            (KEY_LEFT, (0.0, 0.25, 0.0)), (KEY_RIGHT, (0.0, -0.25, 0.0)),
+            (ord("-"), (0.0, 0.0, 0.5)), (ord("="), (0.0, 0.0, -0.5)), (KEY_ENTER, STAND_COMMAND),
+        ):
+            with self.subTest(key=key):
+                on_key(key)
+                run.queue_command.assert_called_once_with(twist)
+                run.queue_command.reset_mock()
+        for key in "WSADQEP0R6 ":
+            on_key(ord(key))
+        run.queue_command.assert_not_called()
+        run.queue_push.assert_not_called()
+        on_key(ord("9"))
+        run.queue_push.assert_called_once_with()
+        run.finished.return_value = True
+        on_key(KEY_UP)
+        on_key(ord("9"))
+        run.queue_command.assert_not_called()
+        run.queue_push.assert_called_once_with()
+
+    def test_shared_viewer_resets_only_with_six(self) -> None:
+        from humanoid_learning.viewer import launch_viewer
+
+        simulation = SimpleNamespace(model=SimpleNamespace(opt=SimpleNamespace(timestep=0.005)),
+                                     data=SimpleNamespace(xpos=[(0, 0, 0)]), pelvis_id=0)
+        handle = Mock(cam=MjvCamera())
+        handle.lock.return_value = nullcontext()
+        reset, step = Mock(), Mock()
+
+        def launch(*args: object, key_callback: Callable[[int], None], **kwargs: object) -> nullcontext[Mock]:
+            def frame() -> bool:
+                if not handle.sync.called:
+                    key_callback(ord("R"))
+                elif handle.sync.call_count == 1:
+                    reset.assert_not_called()
+                    key_callback(ord("6"))
+                else:
+                    return False
+                return True
+
+            handle.is_running.side_effect = frame
+            return nullcontext(handle)
+
+        with patch("humanoid_learning.viewer.viewer.launch_passive", side_effect=launch):
+            launch_viewer(simulation, reset, step)
+        reset.assert_called_once_with()
+        step.assert_not_called()
 
 
 @unittest.skipUnless((DEFAULT_BUNDLE / "manifest.json").is_file(), "requires the nominal reference scene")

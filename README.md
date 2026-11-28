@@ -14,7 +14,7 @@ Nine training snapshots, from the first update to the M4 walking baseline at 6,2
 
 ## Run the final policy on CPU
 
-**M8 local inference passed.** The [offline demo](docs/local-inference.md) loads the accepted actor on its checksummed nominal flat scene, not the raw preview. Use keyboard commands and pushes in the macOS viewer, or schedule inputs and save JSON, CSV, and optional MP4 headlessly. After installation, the demo runs from a portable bundle without RunPod or network access. Follow the [bundle setup](docs/local-inference.md#prepare-the-bundle) first; the final policy and resolved scene are not in Git.
+**M8 local inference passed.** The [offline demo](docs/local-inference.md) loads the accepted actor on its checksummed nominal flat scene, not the raw preview. Use arrow keys to move and Enter to stand without toggling MuJoCo's scene settings, or schedule inputs and save JSON, CSV, and optional MP4 headlessly. After installation, the demo runs from a portable bundle without RunPod or network access. Follow the [bundle setup](docs/local-inference.md#prepare-the-bundle) first; the final policy and resolved scene are not in Git.
 
 ## Local quickstart
 
@@ -39,7 +39,7 @@ uv run --locked python -m unittest discover -s tests -v
 - `inspect` emits JSON, including the preview reset state and the compiled model's joint, body, and collider properties. Use `--compare-training-xml` on an unfiltered inspection to compare the two MJCF inputs.
 - `simulate` emits the final joint and contact state in headless mode. `--joint` filters telemetry and, with `--torque`, applies constant joint torque in N·m. `--push` applies a world-frame force in N to the pelvis CoM for the first `--push-steps` physics steps (default: one).
 - `baseline` emits four matched five-second trials: zero torque and bounded home-pose PD, each under gravity alone and with one forward push. It verifies the pinned preview XML and reports the resolved joint settings, tracking, contact, and fall metrics. See the [experiment results](docs/classical-baseline.md).
-- The macOS viewer opens paused. Press **Space** to run/pause and **R** to reset. Inspect actuator controls in the viewer's Control panel. Use `--assets /path/to/xmls` after a subcommand if the assets are stored elsewhere. No assets are downloaded implicitly.
+- The macOS viewer opens paused. Press **Space** to run/pause and **6** to reset. Inspect actuator controls in the viewer's Control panel. Use `--assets /path/to/xmls` after a subcommand if the assets are stored elsewhere. No assets are downloaded implicitly.
 - Add `--pd` to start and reset at the nominal home joint angles and apply bounded PD each physics step. This mode owns all motor controls and cannot be combined with `--torque`. The base is still free and the robot still falls. Without `--pd`, the viewer uses the raw preview pose and default zero torque.
 
 ## Official policy check (CPU)
@@ -71,7 +71,7 @@ uv run --locked --extra policy mjpython -m humanoid_learning policy-run \
   --candidate-sha256 fefb76dbcf341a98bd3445e2ae9397f1a83e8d93e8ed0ed5d3d45a1873149ad7
 ```
 
-The viewer opens paused after a two-second check against the original Unitree run. Click the window and press **Space** to start or pause, and **R** to reset at the selected speed. The viewer pauses at the requested duration or at 70° of tilt. `--seconds` accepts 2–20 (default 2) and `--forward-mps` defaults to +0.5 m/s. Omit `--viewer` for headless playback. Use `policy-eval` to score a policy.
+The viewer opens paused after a two-second check against the original Unitree run. Click the window and press **Space** to start or pause, and **6** to reset at the selected speed. The viewer pauses at the requested duration or at 70° of tilt. `--seconds` accepts 2–20 (default 2) and `--forward-mps` defaults to +0.5 m/s. Omit `--viewer` for headless playback. Use `policy-eval` to score a policy.
 
 ## Compare walking performance
 
