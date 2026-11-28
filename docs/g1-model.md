@@ -42,6 +42,8 @@ The [nominal upstream reference](official-baseline.md#upstream-flat-task-referen
 
 ## Coordinates, joints and force
 
+The [M8 playback bundle](local-inference.md) uses the resolved nominal M6 scene. Its command telemetry expresses linear and yaw velocity in the pelvis frame, while demo push headings are world-frame. Keyboard and scheduled commands take effect at existing policy boundaries and retain targets between boundaries. Reset restores the free-pelvis state and clears action history and pending pushes. No preview torque controller participates.
+
 The [M5 CPU standing gate](standing.md) uses the resolved policy scene, not the raw preview. A zero command zeros both phase features, as in the pinned actor observation function; the episode clock still advances. Tests change either the reset orientation or the applied world-XY force at the pelvis link CoM, never the floating-base constraint or model parameters. The [CPU checkpoint interpolation](standing.md#cpu-checkpoint-interpolation) altered only the inference network coefficients; observation assembly, controls and physics remained unchanged.
 
 The [M5 standing result](standing.md#fast-forward-pilot-and-m5-acceptance) starts at reset. The [M6 stop evaluator](commands.md) instead switches the forward command to zero at a policy tick, preserving the pose, velocity, previous action, held targets and clocks. Only the command and its phase mask change in that observation. Pre-stop tracking uses pelvis-frame forward speed; post-stop settling uses world-XY speed and world yaw rate. Both use the resolved policy scene, not the raw preview.

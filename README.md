@@ -12,6 +12,10 @@ A simulation-only research project to teach a 29-actuator Unitree G1 to stand, r
 
 Nine training snapshots, from the first update to the M4 walking baseline at 6,256 updates, run alongside the original Unitree policy. Each gets the same +0.75 m/s forward command for up to 10 seconds. A panel freezes if the robot loses balance. The M4 walking baseline is at the bottom center, with the original Unitree policy to its right. [Checkpoint sources and scores](docs/official-baseline.md#learning-progress-replay)
 
+## Run the final policy on CPU
+
+**M8 local inference passed.** The [offline demo](docs/local-inference.md) loads the accepted actor on its checksummed nominal flat scene, not the raw preview. Use keyboard commands and pushes in the macOS viewer, or schedule inputs and save JSON, CSV, and optional MP4 headlessly. After installation, the demo runs from a portable bundle without RunPod or network access. Follow the [bundle setup](docs/local-inference.md#prepare-the-bundle) first; the final policy and resolved scene are not in Git.
+
 ## Local quickstart
 
 Use `uv` (tested with 0.13.8) and Git from the repository root. The local lock installs MuJoCo and NumPy, not PyTorch, Warp, CUDA, or Isaac Sim. A standalone MuJoCo app does not install the Python bindings into this environment.

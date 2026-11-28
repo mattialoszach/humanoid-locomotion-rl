@@ -52,7 +52,7 @@ The raw preview scene is an independent, first-step instrument, not the lower ro
 | 5 Standing | Complete for the flat-ground gates. The [6,288-update control checkpoint](standing.md#fast-forward-pilot-and-m5-acceptance) passed M4 walking and M5 standing, plus both extra speeds and all 20 shifted-heading pushes. Keep it as the M5 baseline. |
 | 6 Unified commands | Complete for nominal flat-ground simulation. A [single trained actor](commands.md#unified-policy-passes-the-frozen-m6-gate) preserves all earlier gates and passes 3/3 reverse, 6/6 lateral, 6/6 turn and 100/100 frozen cross-mode episodes. Unitree is a benchmark only. |
 | 7 Robustness | Complete: [800 paired CPU trials](robustness.md#results) passed the nominal and standing-push gates and quantified failures under mass, actuator, sensor and combined variation. No new training or rough terrain. |
-| 8 Local inference | Load the policy bundle on CPU; add keyboard/programmatic commands, telemetry, reset/perturbations and optional video. Pass numerics and evaluation gates without RunPod access. |
+| 8 Local inference | Complete: [verified offline CPU bundle and demo](local-inference.md) with keyboard/programmatic commands, reset, pushes, telemetry and video. Offline wheel, viewer and frozen M6 rerun passed; p95 <20 ms on the tested Mac. |
 
 ```text
 README.md, AGENTS.md, pyproject.toml, uv.lock

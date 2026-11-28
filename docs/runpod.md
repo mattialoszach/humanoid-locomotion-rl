@@ -627,6 +627,7 @@ The [paired sweep](robustness.md) verifies the accepted M6 ONNX and nominal refe
 
 ## Artifacts and observability
 
+- The [M8 offline playback bundle](local-inference.md) transports verified inference files only; it is not a trainer-resume artifact. No Pod, account or network access is needed after installing the locked CPU environment and obtaining the bundle. Preserve upstream notices; keep the archive out of Git.
 - The [official actor check, upstream reference and native playback](official-baseline.md) ran on CPU without a Pod. The reference bundle includes resolved configs and explicit evaluation overrides. The two-second parity check and longer exploratory playback are not a trained reproduction. GPU runs still need separate approval.
 - Only consider 2048 and 4096 after lower counts pass and a budget is approved. Hold rollout lengths, scene, solver and logging fixed; don't infer throughput from upstream benchmark charts.
 - Record resolved `params/env.yaml` and `params/agent.yaml`, run/parent IDs, seed, repo/framework commits, model and asset hashes, image and GPU details, lock, simulator settings, flags, duration and versioned metrics. Use TensorBoard for decomposed rewards, episode stats, losses, throughput and eval numbers; GPU sampling with `nvidia-smi` or equivalent. Keep W&B optional.

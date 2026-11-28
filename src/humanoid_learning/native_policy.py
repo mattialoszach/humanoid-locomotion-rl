@@ -158,7 +158,7 @@ class NativePolicyRun:
         self.command = command
         self.substep = 0
         self.substep_limit = round(seconds / PHYSICS_DT)
-        self.stop_reason: Literal["duration_reached", "tilt_limit"] | None = None
+        self.stop_reason: Literal["duration_reached", "tilt_limit", "height_limit"] | None = None
         self.peak_tilt_deg = 0.0
         self.previous_action = np.zeros(29, dtype=np.float32)
         self.target = self.home.copy()
@@ -182,13 +182,14 @@ class NativePolicyRun:
     def finished(self) -> bool:
         return self.stop_reason is not None
 
+    def infer_action(self, observation: NDArray[np.float32]) -> NDArray[np.float32]:
+        return actor_action(self.actor, observation)
+
     def step(self) -> None:
         if self.finished():
             return
         if self.substep % DECIMATION == 0:
-            self.previous_action = actor_action(
-                self.actor, self.observation(self.substep // DECIMATION, self.previous_action)
-            )
+            self.previous_action = self.infer_action(self.observation(self.substep // DECIMATION, self.previous_action))
             self.target = self.home + self.scale * self.previous_action
         self.data.ctrl[self.control_ids] = self.target
         mujoco.mj_step(self.model, self.data)

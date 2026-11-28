@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .baseline import run_baseline
 from .control import NominalJointPD
+from .demo_cli import add_demo_commands, pack_demo, run_demo
 from .model import (
     DEFAULT_ASSET_DIR,
     PREVIEW_XML,
@@ -102,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument(
             "--assets", type=Path, default=DEFAULT_ASSET_DIR, help="directory containing scene_g1.xml and meshes"
         )
+    demo = add_demo_commands(commands.add_parser)
     args = parser.parse_args(argv)
     if args.command in policy_commands and (args.candidate is None) != (args.candidate_sha256 is None):
         policy_commands[args.command].error("--candidate and --candidate-sha256 must be supplied together")
@@ -109,6 +111,10 @@ def main(argv: list[str] | None = None) -> int:
         playback.error(f"--forward-mps must be between {min_speed} and {max_speed} m/s")
 
     try:
+        if args.command == "policy-pack":
+            return pack_demo(args)
+        if args.command == "policy-demo":
+            return run_demo(args, demo)
         if args.command == "policy-check":
             print(json.dumps(check_official_policy(args.policy), indent=2, allow_nan=False))
             return 0

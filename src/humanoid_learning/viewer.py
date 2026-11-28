@@ -20,6 +20,8 @@ class ViewerState(Protocol):
 def launch_viewer(
     simulation: ViewerState, reset: Callable[[], None], step: Callable[[], None], *,
     finished: Callable[[], bool] | None = None,
+    on_key: Callable[[int], None] | None = None,
+    on_frame: Callable[[bool], None] | None = None,
 ) -> None:
     """Pace independent physics steps and handle viewer input on the simulation thread."""
     keys: SimpleQueue[int] = SimpleQueue()
@@ -58,6 +60,8 @@ def launch_viewer(
                         reset()
                         paused = True
                         accumulator = 0.0
+                    elif on_key is not None:
+                        on_key(key)
 
                 if not paused:
                     accumulator = min(accumulator + elapsed, MAX_CATCHUP_S)
@@ -69,4 +73,6 @@ def launch_viewer(
                             accumulator = 0.0
                             break
             handle.sync()
+            if on_frame is not None:
+                on_frame(paused)
             sleep(max(0.0, FRAME_INTERVAL - (monotonic() - frame_start)))
