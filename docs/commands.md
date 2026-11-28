@@ -294,6 +294,21 @@ The [matched CPU experiment](runpod.md#m6-denser-reverse-practice-on-cpu) increa
 
 The 16 s [seed-42 replay at 10.60 s](../artifacts/g1-training/m6-reverse-density-v1/matched-seed42-reverse-10.60.mp4) ([provenance](../artifacts/g1-training/m6-reverse-density-v1/matched-seed42-reverse-10.60.json)) and [seed-43 replay at 10.80 s](../artifacts/g1-training/m6-reverse-density-v1/matched-seed43-reverse-10.80.mp4) ([provenance](../artifacts/g1-training/m6-reverse-density-v1/matched-seed43-reverse-10.80.json)) use the same −0.25 m/s command and native scene for the parent, Unitree, and selected and final saves. The forward parent remains the baseline. No lateral, turning or cross-mode candidate trials were promoted.
 
+### Reverse handoff diagnosis
+
+**Hypothesis:** the reverse misses may be caused by the incoming gait rather than by action selection after the stop. On the nine density-development cases, cross the forward parent with the earlier seed-42 8× braking diagnostic. Keep the integration state, targets, action history and clock intact at the switch. The [report](../artifacts/g1-training/m6-reverse-crossover-v1/decision.json) records identical handoff hashes for different stopping actors paired with the same approach; SHA-256 `8913c24473e27afb13eb67bf3865242327dda6f267ed74c82c786ce2bce370f8`.
+
+| Approach → stop | Passes | Late planar violation ticks |
+| --- | ---: | ---: |
+| Parent → parent | 4/9 | 113 |
+| Parent → scaled | 4/9 | 183 |
+| Scaled → parent | 4/9 | 117 |
+| Scaled → scaled | 5/9 | 116 |
+
+Neither swap alone improved the parent in aggregate. On the unchanged parent, four of nine handoffs entered below 0.15 m/s in the commanded direction; three of those four missed. All three right-foot-only handoffs missed in this small bank, including one above 0.15 m/s. This identifies states omitted by the training-only reward trigger, not a proven cause or a reliable foot-support classifier. No Unitree actions, frozen reverse cases, or cross-mode cases were used as training data or selected by this diagnostic. The off-diagonal runs cannot qualify as a policy.
+
+Run `uv run --locked --extra policy --with onnx==1.23.2 python experiments/g1_m6_reverse_crossover.py BANK OUTPUT --actor parent ONNX SHA256 --actor scaled ONNX SHA256`. Use the bank and input hashes in the report and the [scale probe](runpod.md#m6-targeted-reverse-braking-on-cpu).
+
 ### Plan for the remaining M6 commands
 
 1. **Fix reverse settling.** Keep the forward-qualified actor as the parent. Require 3/3 reverse stops and all earlier forward, standing and push gates in the same export. Only then score lateral and turning one axis at a time with the isolated-axis protocol.
